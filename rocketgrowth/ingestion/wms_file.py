@@ -7,9 +7,12 @@
 동일 바코드의 여러 행은 LOC/LOT 단위 분할. 유통일이 다르면 **독립 배치**로 취급.
 
 태영 신규 포맷 특이사항:
-- 재고 채택은 **현재고 값**으로만 판정한다: 현재고 > 0 → 실재고 채택 / 현재고 ≤ 0
-  (= -부족재고) → 부족표시행이라 제외. **로트번호·제조일자·소비기한은 채택 판정에
-  쓰지 않는다** (2026-08-16 고정).
+- 재고 채택은 **현재고 값**으로만 판정한다: 현재고 > 0 → 로트 재고 채택 / 현재고 < 0
+  → 번들(S코드) 출고로 단품이 로트 지정 없이 빠진 누적분이라 같은 바코드 로트에서
+  소비기한 빠른 순(FEFO)으로 차감 (2026-11-30 변경. 이전엔 '부족표시행'으로 보고
+  버려서 재고가 과대계상됨 — 예: 데일리키토 9,093 vs 실제 3,445).
+  결과적으로 바코드별 재고 = 태영 '현재고 합계' = 상품추이현황 현재고.
+  **로트번호·제조일자·소비기한은 채택 판정에 쓰지 않는다** (2026-08-16 고정).
 - 재고 있는 행에 로트/제조일/소비기한이 비었거나 같은 상품이 중복 기재된 건
   태영 WMS 입력 문제 — 파서로 보정하지 않고 raw 데이터(현재고 파일) 정정으로 해결.
 - RELEASEAREA 필터 개념 없음 — `가용재고` 컬럼에 이미 반영됨 (WMS 계산치).
@@ -215,8 +218,9 @@ def _parse_legacy_format(ws, header: list, datemode: int) -> list[WmsInventoryRo
 def _parse_new_format(ws, header: list) -> list[WmsInventoryRow]:
     """태영 신규 포맷 파서.
 
-    재고 채택 원칙 (단순·고정): **현재고 > 0 인 행 = 실재고 → 그대로 채택.**
-    - 현재고 ≤ 0 (= -부족재고) 인 행 = 부족표시행 → 재고 아님 → 스킵.
+    재고 채택 원칙: **현재고 > 0 인 행 = 로트 재고 → 채택.**
+    - 현재고 < 0 인 행 = 번들 출고 미차감분 → 같은 바코드 로트에서 FEFO 차감
+      (`_apply_lotless_negative`). 현재고 0 / 빈 행은 스킵.
     - 로트번호·제조일자·소비기한은 **채택 판정에 쓰지 않는다.**
     - available_qty = `가용재고` (RELEASEAREA 필터 불필요 — WMS 계산치)
     - alloc_qty = 작업중재고 + 출고예정지정재고
@@ -236,6 +240,8 @@ def _parse_new_format(ws, header: list) -> list[WmsInventoryRow]:
         return row[idx] if idx is not None and 0 <= idx < len(row) else None
 
     rows: list[WmsInventoryRow] = []
+    # 바코드별 '로트 없는 마이너스' 합계 (번들 출고 시 단품을 로트 지정 없이 차감한 누적분)
+    lotless_negative: dict[str, int] = {}
     for i in range(1, ws.nrows):
         r = ws.row_values(i)
         barcode = _to_str_opt(_get(r, "barcode"))
@@ -243,8 +249,14 @@ def _parse_new_format(ws, header: list) -> list[WmsInventoryRow]:
             continue
 
         total = _to_int(_get(r, "total_qty"))
-        if total is None or total <= 0:
-            # 현재고 ≤ 0 = 부족표시행(현재고 = -부족재고) 또는 빈 행 → 재고 아님.
+        if total is None or total == 0:
+            continue
+        if total < 0:
+            # 현재고 < 0 행 = 번들(S코드) 출고로 단품이 로트 지정 없이 빠진 누적분.
+            # 실제로 창고에서 나간 수량이므로 버리면 재고가 과대계상된다
+            # (2026-11-30 확인: 로트합 + 마이너스 = 현재고 합계 = 상품추이현황 현재고).
+            # 아래에서 소비기한 빠른 로트부터(FEFO) 차감한다.
+            lotless_negative[barcode] = lotless_negative.get(barcode, 0) + total
             continue
 
         wip = _to_int(_get(r, "wip_qty")) or 0
@@ -265,7 +277,35 @@ def _parse_new_format(ws, header: list) -> list[WmsInventoryRow]:
             manufacture_date=_yyyymmdd_to_date(_get(r, "manufacture_date")),
             raw={str(j): (str(v) if v not in (None, "") else None) for j, v in enumerate(r)},
         ))
+    _apply_lotless_negative(rows, lotless_negative)
     return rows
+
+
+def _apply_lotless_negative(rows: list[WmsInventoryRow], lotless_negative: dict[str, int]) -> None:
+    """로트 없는 마이너스(번들 출고 미차감분)를 같은 바코드의 로트 행에서 FEFO 차감.
+
+    반품존 행은 건드리지 않고, 소비기한 빠른 로트(없으면 맨 뒤)부터 total/available 을
+    줄인다. 결과적으로 바코드별 total_qty 합 = 태영 '현재고 합계'(= 상품추이현황 현재고).
+    마이너스가 로트합보다 크면 해당 바코드 로트는 전부 0 이 된다.
+    """
+    for barcode, neg in lotless_negative.items():
+        remaining = -neg
+        lots = [
+            r for r in rows
+            if r.barcode == barcode and (r.loc_group or "") != "반품존"
+        ]
+        lots.sort(key=lambda r: (r.expiry_short is None, r.expiry_short or date.max))
+        for r in lots:
+            if remaining <= 0:
+                break
+            take = min(remaining, r.total_qty or 0)
+            if take <= 0:
+                continue
+            r.total_qty = (r.total_qty or 0) - take
+            r.available_qty = max(0, (r.available_qty or 0) - take)
+            remaining -= take
+    # 차감으로 0 이 된 로트 행은 제거 (소진된 로트가 최단 소비기한으로 잡히지 않게)
+    rows[:] = [r for r in rows if (r.total_qty or 0) > 0]
 
 
 #: LOC 이 이 값인 행은 가능재고에서 제외 (이미 출고 대기/피킹 완료 상태)
