@@ -144,6 +144,8 @@ def run() -> dict[str, Any]:
                         "brief_id": pb["id"],
                         "order_no": order,
                         "pack_no": cart,
+                        "work_date": pb.get("work_date"),
+                        "created_at": pb.get("created_at"),
                     })
                 continue
 
@@ -190,78 +192,130 @@ def run() -> dict[str, Any]:
     return result
 
 
-def _notify_slack(webhook: str, result: dict[str, Any]) -> None:
-    """알림 조건: 새 등록 or 실패 or top_error or KSE 지연 있을 때. 그 외 조용."""
-    has_change = (
-        result["registered"] > 0
-        or result["failed"] > 0
-        or result.get("top_error")
-        or len(result.get("kse_delayed", [])) > 0
-    )
-    if not has_change:
-        return
+def _overdue_days(d: dict, today) -> int:
+    """출고요청일(work_date, 없으면 created_at 날짜)로부터 경과 캘린더일. 불명이면 0."""
+    wd = d.get("work_date")
+    if wd is None:
+        ca = d.get("created_at")
+        wd = ca.date() if hasattr(ca, "date") else None
+    if wd is None:
+        return 0
+    try:
+        return (today - wd).days
+    except Exception:
+        return 0
 
-    attachments = []
 
-    # 1) 치명적 실패
-    if result.get("top_error"):
-        attachments.append({
-            "color": "danger",
-            "title": "🚨 KSE→QSM 자동 송장 등록 — 치명적 실패",
-            "text": f"*원인*: {result['top_error']}",
-            "footer": "kat-outbound-hub",
-        })
-    # 2) 부분 실패
-    elif result["failed"] > 0:
-        errs = "\n".join(
-            f"• brief#{e.get('brief_id')} orderNo={e.get('order_no')}: "
-            f"{e.get('msg') or e.get('detail') or e.get('code')}"
-            for e in result["errors"][:10]
-        )
-        attachments.append({
-            "color": "warning",
-            "title": f"⚠️ 등록 실패 ({result['registered']} 성공 / {result['failed']} 실패)",
-            "text": f"*실행 시각*: {result.get('started_at')}\n*실패 상세*:\n{errs}",
-            "footer": "kat-outbound-hub",
-        })
-    # 3) 순수 성공 (실패 없음 + 새 등록 있음)
-    elif result["registered"] > 0:
-        attachments.append({
+def _fmt_req_date(d: dict) -> str:
+    wd = d.get("work_date")
+    if wd is None:
+        ca = d.get("created_at")
+        wd = ca.date() if hasattr(ca, "date") else None
+    try:
+        return wd.strftime("%m/%d")
+    except Exception:
+        return "?"
+
+
+def _build_slack_attachments(result: dict[str, Any]) -> list:
+    """Slack attachments 생성 (순수 함수 — 테스트 가능).
+
+    색/이모지: 🟢 good = 정상, 🔴 danger = 이슈.
+    발송 규칙:
+      - 🔴 치명적 실패 / QSM 등록 실패 / KSE 송장 미등록(출고요청 1일+ 경과)
+      - 🟢 새 등록 있고 이슈 없음
+      - 둘 다 아니면 [] (조용) — 당일(경과0) KSE 미발급은 아직 정상이라 알림 안 함.
+    """
+    today = _dt.datetime.now(KST).date()
+    started = result.get("started_at")
+
+    # KSE 미등록 — 주문 단위 중복 제거(같은 주문이 중복 brief에 들어갈 수 있음), 가장 오래된 날짜 유지
+    uniq: dict = {}
+    for d in result.get("kse_delayed", []):
+        k = str(d.get("order_no") or d.get("pack_no") or "")
+        if not k:
+            continue
+        if k not in uniq or _overdue_days(d, today) > _overdue_days(uniq[k], today):
+            uniq[k] = d
+    overdue = sorted((d for d in uniq.values() if _overdue_days(d, today) >= 1),
+                     key=lambda d: -_overdue_days(d, today))
+
+    registered = result.get("registered", 0)
+    failed = result.get("failed", 0)
+    top_error = result.get("top_error")
+    has_red = bool(top_error) or failed > 0 or len(overdue) > 0
+    has_green = registered > 0
+    if not has_red and not has_green:
+        return []
+
+    atts: list = []
+    if has_red:
+        if top_error:
+            atts.append({
+                "color": "danger",
+                "title": "🔴 KSE→QSM 치명적 실패",
+                "text": f"*원인*: {top_error}",
+                "footer": "kat-outbound-hub",
+            })
+        if failed > 0:
+            errs = "\n".join(
+                f"• 주문 {e.get('order_no')} (brief#{e.get('brief_id')}): "
+                f"{e.get('msg') or e.get('detail') or e.get('code')}"
+                for e in result.get("errors", []) if e.get("order_no")
+            )
+            atts.append({
+                "color": "danger",
+                "title": f"🔴 QSM 송장 등록 실패 {failed}건 (성공 {registered})",
+                "text": f"*실행* {started}\n{errs}",
+                "footer": "kat-outbound-hub",
+            })
+        if overdue:
+            lines = "\n".join(
+                f"• 출고요청 {_fmt_req_date(d)} (D+{_overdue_days(d, today)}) · "
+                f"주문 {d.get('order_no')} · packNo {d.get('pack_no')}"
+                for d in overdue[:15]
+            )
+            more = f"\n... 외 {len(overdue) - 15}건" if len(overdue) > 15 else ""
+            packs = ", ".join(str(d.get("pack_no")) for d in overdue if d.get("pack_no"))
+            atts.append({
+                "color": "danger",
+                "title": f"🔴 KSE 송장 미등록 — KSE 문의 필요 {len(overdue)}건",
+                "text": (f"*실행* {started}\n"
+                         f"출고요청됐으나 KSE OMS에 운송장번호가 아직 없습니다. "
+                         f"KSE에 등록 여부·예정일을 문의하세요(또는 출고요청서 업로드 확인).\n"
+                         f"{lines}{more}\n\n"
+                         f"*📋 KSE 문의용 packNo*: {packs}"),
+                "footer": "kat-outbound-hub",
+            })
+        if has_green:
+            atts.append({
+                "color": "good",
+                "title": f"🟢 (참고) 신규 등록 {registered}건 완료",
+                "footer": "kat-outbound-hub",
+            })
+    else:
+        atts.append({
             "color": "good",
-            "title": f"✅ {result['registered']}건 등록 완료",
-            "text": (f"*실행 시각*: {result.get('started_at')}\n"
-                     f"KSE 매핑: {result['kse_map_size']}건 · "
-                     f"brief {result['briefs_scanned']}개 스캔 · "
-                     f"중복 skip {result['already_shipped_skipped']}건 · "
-                     f"consumed {len(result['brief_marks'])}개"),
+            "title": f"🟢 KSE→QSM 송장 등록 정상 · {registered}건 완료",
+            "text": (f"*실행* {started}\n"
+                     f"등록 {registered} · KSE매핑 {result.get('kse_map_size', 0)} · "
+                     f"brief {result.get('briefs_scanned', 0)}개 · "
+                     f"중복skip {result.get('already_shipped_skipped', 0)} · "
+                     f"완료처리 {len(result.get('brief_marks', []))}\n"
+                     f"KSE 미등록 대기 0건 — 이슈 없음"),
             "footer": "kat-outbound-hub",
         })
+    return atts
 
-    # 4) KSE 지연 (별도 attachment — 등록 성공/실패와 무관하게 함께 알림)
-    delayed = result.get("kse_delayed", [])
-    if delayed:
-        uniq = {(d["brief_id"], d["order_no"], d["pack_no"]) for d in delayed}
-        preview = "\n".join(
-            f"• 발주계획 #{bid} · orderNo={o} · packNo={p}"
-            for bid, o, p in list(uniq)[:10]
-        )
-        more = f"\n... 외 {len(uniq) - 10}건" if len(uniq) > 10 else ""
-        attachments.append({
-            "color": "warning",
-            "title": f"⏳ KSE 송장 등록 지연 감지 ({len(uniq)}건)",
-            "text": (f"*실행 시각*: {result.get('started_at')}\n"
-                     f"발주계획엔 있으나 KSE 가 아직 송장 등록 안 한 주문:\n"
-                     f"{preview}{more}\n"
-                     f"→ KSE 담당자 확인 필요"),
-            "footer": "kat-outbound-hub",
-        })
 
-    if not attachments:
+def _notify_slack(webhook: str, result: dict[str, Any]) -> None:
+    """🟢 정상 / 🔴 이슈 Slack 알림. 변화 없으면 조용."""
+    atts = _build_slack_attachments(result)
+    if not atts:
         return
-    payload = {"attachments": attachments}
     try:
         import requests
-        requests.post(webhook, json=payload, timeout=10)
+        requests.post(webhook, json={"attachments": atts}, timeout=10)
     except Exception as ex:
         print(f"[slack notify failed] {ex}", file=sys.stderr)
 
