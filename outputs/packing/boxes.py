@@ -99,11 +99,14 @@ def split_to_inboxes(qty: int) -> List[Tuple[str, int]]:
     return out
 
 
-# 아웃박스 후보 (에이지샷 1호는 인박스 전용이라 제외, 배송비 오름차순)
+# 아웃박스 후보 (에이지샷 1호=인박스 전용 제외 + 인박스와 '동종 박스' 제외, 배송비 오름차순)
 def _outbox_candidates(inbox_type: str) -> List[Dict]:
     fit_key = 'fit_에이지샷1호' if inbox_type == '에이지샷 1호' else 'fit_위오1호'
     return sorted(
-        [b for b in BOXES if b['name'] != '에이지샷 1호' and b.get(fit_key)],
+        [b for b in BOXES
+         if b['name'] != '에이지샷 1호'      # 인박스 전용 박스
+         and b['name'] != inbox_type         # 동종 박스 불가 (자기 안에 자기 못 넣음)
+         and b.get(fit_key)],
         key=lambda x: x['shipping_fee'],
     )
 
