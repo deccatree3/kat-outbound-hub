@@ -541,6 +541,75 @@ def fetch_waybills(
         return mapping
 
 
+def _resolve_auth(urkey: Optional[str], password: Optional[str]) -> "KseAuth":
+    if urkey and password:
+        return KseAuth(urkey=urkey, password=password)
+    c = load_credentials()
+    if not (c.get('urkey') and c.get('password')):
+        raise KseClientError(
+            "KSE OMS 자격증명이 없습니다. 사이드바의 'KSE OMS 자격증명' expander "
+            "또는 secrets.toml `[kse_jp]` 또는 환경변수 KSE_URKEY/KSE_PASSWORD 로 등록하세요."
+        )
+    return KseAuth(
+        urkey=c['urkey'], password=c['password'],
+        ctkey=c.get('ctkey') or 'KE00003',
+        loggrpcd=c.get('loggrpcd') or '1',
+    )
+
+
+def _search_rows(auth: "KseAuth", start_dt: datetime, end_dt: datetime,
+                 drop_ifstatus: bool = False) -> list:
+    """KSE OMS 로그인 → selectOrderHd 검색 → rows. drop_ifstatus=True 면
+    IFSTATUS=90(송장발급완료) 필터를 빼고 전체 상태 조회."""
+    with requests.Session() as sess:
+        sess.headers["User-Agent"] = DEFAULT_UA
+        token = _login(sess, auth)
+        body = _build_search_body(auth, start_dt, end_dt, token)
+        if drop_ifstatus:
+            body["SEARCHLIST"].pop("4", None)
+        resp = sess.post(
+            SEARCH_URL, json=body,
+            headers={"Content-Type": "application/json", "Authorization": token,
+                     "Accept": "application/json, text/plain, */*"},
+            timeout=DEFAULT_TIMEOUT,
+        )
+        if resp.status_code >= 400:
+            raise KseClientError(f"검색 실패 status={resp.status_code} body={resp.text[:300]}")
+        j = resp.json()
+        if j.get("code") != 200:
+            raise KseClientError(f"검색 응답 오류: {j.get('message')} (code={j.get('code')})")
+        return _parse_list(j.get("data", {}).get("LIST", {}))
+
+
+def fetch_order_keys(
+    start_date: date,
+    end_date: date,
+    urkey: Optional[str] = None,
+    password: Optional[str] = None,
+) -> set:
+    """KSE OMS 에 올라온 주문키(externorderkey = Qoo10 장바구니번호/packNo) 집합.
+
+    송장 발급 여부와 무관하게 '출고지시(업로드)된' 주문을 전부 반환(취소건 제외).
+    용도: 어떤 주문이 KSE 에 올라가 있는지(출고지시 여부) 판별.
+      - fetch_waybills 결과에 있음        → 송장 발급됨
+      - fetch_order_keys 에만 있음(송장X) → 출고지시됐으나 송장 미발급(= KSE 문의 대상)
+      - 둘 다 없음                        → 미업로드(출고지시 안 됨)
+    """
+    auth = _resolve_auth(urkey, password)
+    start_dt = datetime.combine(start_date, time(0, 0, 0), tzinfo=JST)
+    end_dt = datetime.combine(end_date, time(23, 59, 59), tzinfo=JST)
+    rows = _search_rows(auth, start_dt, end_dt, drop_ifstatus=True)
+    keys = set()
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        ok = row.get("externorderkey")
+        cancelled = str(row.get("or_cancel_yn") or "").strip().upper()
+        if ok and cancelled != "Y":
+            keys.add(str(ok).strip())
+    return keys
+
+
 def test_login() -> Dict:
     """저장된 자격증명으로 로그인만 시도. UI '연결 테스트' 버튼용.
     반환: {'ok': bool, 'message': str, 'jwt_len': int|None}

@@ -179,6 +179,83 @@ def _render_dup_warning():
         st.caption(f"🔍 중복 감지: 이전 발주계획 {st.session_state['cu_dup_checked']}개 검사 → 중복 없음")
 
 
+def _presync_register(api_orders, qsm_rows):
+    """수집 직후 KSE 기준 사전처리.
+
+    ① KSE 송장 발급된 신규주문 → QSM에 즉시 등록(배송중 전이)
+    ② KSE에 있으나 송장 없음    → 출고지시됐으나 송장 미발급 = KSE 문의 대상
+    ③ KSE에 아예 없음           → 출고요청 필요한 '처리 대상'
+
+    반환 dict(registered/inquiry/process_orders/process_rows) 또는
+    KSE 조회 실패 시 None(호출부가 전체 수집으로 폴백).
+    """
+    from datetime import timedelta
+    from qoo10 import kse_client as ksec
+    today = kst_today()
+    try:
+        kse_wb = ksec.fetch_waybills(today - timedelta(days=14), today + timedelta(days=1))
+        kse_present = ksec.fetch_order_keys(today - timedelta(days=14), today + timedelta(days=1))
+    except Exception as ex:
+        import logging
+        logging.getLogger(__name__).warning("presync KSE 조회 실패: %s", ex)
+        return None
+
+    registered, inquiry = [], []
+    process_orders, process_rows = [], []
+    sak = None
+    for o, r in zip(api_orders, qsm_rows):
+        pk = str(r.get('장바구니번호', '') or '').strip()
+        ono = str(r.get('주문번호', '') or '').strip()
+        if pk and pk in kse_wb:
+            if sak is None:
+                try:
+                    sak = qapi.get_sak()
+                except Exception:
+                    sak = False
+            ok = False
+            if sak:
+                try:
+                    ok = bool(qapi.register_waybill(
+                        sak, order_no=ono, tracking_no=kse_wb[pk]).get('ok'))
+                except Exception:
+                    ok = False
+            registered.append({'order_no': ono, 'pack_no': pk,
+                               'waybill': kse_wb[pk], 'ok': ok})
+        elif pk and pk in kse_present:
+            inquiry.append({'order_no': ono, 'pack_no': pk})
+        else:
+            process_orders.append(o)
+            process_rows.append(r)
+    return {'registered': registered, 'inquiry': inquiry,
+            'process_orders': process_orders, 'process_rows': process_rows}
+
+
+def _render_presync_summary():
+    """수집 시 KSE 사전처리 결과(자동등록 / KSE 문의) 표시. render 상단에서 호출."""
+    ps = st.session_state.get('cu_presync')
+    if not ps:
+        return
+    reg = ps.get('registered', [])
+    inq = ps.get('inquiry', [])
+    reg_ok = [d for d in reg if d.get('ok')]
+    reg_fail = [d for d in reg if not d.get('ok')]
+    c1, c2, c3 = st.columns(3)
+    c1.metric("✅ 자동등록(QSM)", len(reg_ok),
+              help="KSE 송장이 발급돼 QSM에 즉시 등록된 건 (배송중 전이)")
+    c2.metric("🔴 KSE 문의", len(inq),
+              help="출고지시됐으나 KSE에 송장이 아직 없는 건 — KSE에 문의")
+    c3.metric("⚠️ 등록 실패", len(reg_fail))
+    if inq:
+        with st.expander(f"🔴 KSE 송장 미발급 — 문의 대상 {len(inq)}건", expanded=True):
+            st.dataframe(pd.DataFrame(inq), hide_index=True, width="stretch")
+            st.caption("KSE 문의용 packNo: "
+                       + ", ".join(str(d.get('pack_no')) for d in inq))
+    if reg_fail:
+        with st.expander(f"⚠️ QSM 자동등록 실패 {len(reg_fail)}건", expanded=False):
+            st.dataframe(pd.DataFrame(reg_fail), hide_index=True, width="stretch")
+    st.markdown("---")
+
+
 def _collect_via_api(work_date=None, sequence=None):
     """QSM API → cu_qsm_rows + qoo10_detail/brief bytes (일본 출고 탭에서 재사용)."""
     import datetime as _dt
@@ -212,6 +289,30 @@ def _collect_via_api(work_date=None, sequence=None):
             st.warning("📭 해당 기간에 신규주문이 없습니다.")
             return
         qsm_rows = [qapi.api_response_to_qsm_dict(o) for o in api_orders]
+
+        # ── KSE 사전처리: 송장 발급된 신규주문은 QSM에 즉시 등록하고 나머지를 3분류 ──
+        #   ① 송장있음 → QSM 자동등록(배송중) · ② KSE 있으나 송장없음 → KSE 문의
+        #   ③ KSE 없음 → 출고요청 '처리 대상'(이것만 아래 확정 흐름으로)
+        _ps = _presync_register(api_orders, qsm_rows)
+        if _ps is not None:
+            st.session_state['cu_presync'] = {
+                'registered': _ps['registered'], 'inquiry': _ps['inquiry'],
+            }
+            api_orders = _ps['process_orders']
+            qsm_rows = _ps['process_rows']
+        else:
+            st.session_state.pop('cu_presync', None)
+            st.warning("⚠️ KSE 조회 실패 — 사전 송장등록/분류를 건너뛰고 전체를 수집합니다.")
+
+        if not api_orders:
+            # 출고요청이 필요한 '처리 대상'이 없음 (전부 자동등록/KSE문의로 분류됨)
+            for _k in ('qoo10_detail_bytes', 'qoo10_detail_name', 'qoo10_brief_bytes',
+                       'qoo10_brief_name', 'qoo10_brief_id'):
+                st.session_state.pop(_k, None)
+            st.session_state['cu_qsm_rows'] = []
+            st.success("✅ 수집 완료 — 출고요청할 신규 주문이 없습니다(위 요약 참고).")
+            st.rerun()
+            return
 
         # 중복 감지 — 이전에 저장된 (pending 또는 완료) brief 안 주문번호/장바구니번호와 대조.
         # 배경: KSE OMS 에 송장 등록됐지만 운영자가 QSM 송장 등록을 깜빡한 경우,
@@ -352,14 +453,15 @@ def _clear_collected_state():
               'qoo10_brief_bytes', 'qoo10_brief_name', 'qoo10_brief_id',
               'qoo10_brief_work_date', 'qoo10_brief_sequence',
               'qoo10_tab1_confirmed',
-              'cu_dup_warning', 'cu_dup_checked'):
+              'cu_dup_warning', 'cu_dup_checked', 'cu_presync'):
         st.session_state.pop(k, None)
 
 
 def render():
     st.markdown("자동 또는 수동 방법으로 QSM의 신규주문을 수집해주세요.")
 
-    # 중복 감지 결과 (rerun 이후에도 유지)
+    # KSE 사전처리 결과(자동등록/문의) + 중복 감지 결과 (rerun 이후에도 유지)
+    _render_presync_summary()
     _render_dup_warning()
 
     api_available = qapi.has_credentials()
