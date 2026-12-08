@@ -324,22 +324,22 @@ def _render_cancel_restore_expander(brand: str, brand_company: str):
             "제외됩니다. 데이터는 보존되어 **복구 가능**합니다."
         )
         if active:
-            st.markdown("**취소할 계획 선택**")
-            to_cancel = []
-            for p in active:
-                label = f"{format_plan_label(p)} · {STATUS_LABELS.get(p.status or '', p.status)}"
-                if st.checkbox(label, key=f"rg_{brand}_cxl_chk_{p.id}", value=False):
-                    to_cancel.append(p.id)
+            _lab = {
+                p.id: f"#{p.id} · {format_plan_label(p)} · {STATUS_LABELS.get(p.status or '', p.status)}"
+                for p in active
+            }
+            sel = st.multiselect(
+                "취소할 계획 선택 (여러 개 가능 · 입력해서 검색)",
+                options=[p.id for p in active],
+                format_func=lambda i: _lab.get(i, f"#{i}"),
+                key=f"rg_{brand}_cxl_ms",
+            )
             if st.button(
-                f"🚫 선택 취소 ({len(to_cancel)}건)",
-                key=f"rg_{brand}_cxl_btn", disabled=(not to_cancel),
+                f"🚫 선택 취소 ({len(sel)}건)",
+                key=f"rg_{brand}_cxl_btn", disabled=(not sel),
                 type="primary", width="stretch",
             ):
-                ok = 0
-                for pid in to_cancel:
-                    if cancel_plan(pid):
-                        ok += 1
-                        st.session_state.pop(f"rg_{brand}_cxl_chk_{pid}", None)
+                ok = sum(1 for pid in sel if cancel_plan(pid))
                 if ok:
                     st.success(f"✅ {ok}건 취소됨 (복구 가능).")
                     st.rerun()
@@ -347,21 +347,18 @@ def _render_cancel_restore_expander(brand: str, brand_company: str):
                     st.error("취소 실패 — 이미 취소/완료 상태일 수 있습니다.")
         if cancelled:
             st.markdown("---")
-            st.markdown("**복구할 계획 선택 (현재 취소됨)**")
-            to_restore = []
-            for p in cancelled:
-                label = f"{format_plan_label(p)} · 🚫 취소"
-                if st.checkbox(label, key=f"rg_{brand}_rst_chk_{p.id}", value=False):
-                    to_restore.append(p.id)
+            _labc = {p.id: f"#{p.id} · {format_plan_label(p)}" for p in cancelled}
+            selr = st.multiselect(
+                "복구할 계획 선택 (현재 취소됨)",
+                options=[p.id for p in cancelled],
+                format_func=lambda i: _labc.get(i, f"#{i}"),
+                key=f"rg_{brand}_rst_ms",
+            )
             if st.button(
-                f"♻️ 선택 복구 ({len(to_restore)}건)",
-                key=f"rg_{brand}_rst_btn", disabled=(not to_restore), width="stretch",
+                f"♻️ 선택 복구 ({len(selr)}건)",
+                key=f"rg_{brand}_rst_btn", disabled=(not selr), width="stretch",
             ):
-                ok = 0
-                for pid in to_restore:
-                    if restore_plan(pid):
-                        ok += 1
-                        st.session_state.pop(f"rg_{brand}_rst_chk_{pid}", None)
+                ok = sum(1 for pid in selr if restore_plan(pid))
                 if ok:
                     st.success(f"✅ {ok}건 복구됨.")
                     st.rerun()
