@@ -303,7 +303,51 @@ STATUS_LABELS = {
     "inbound_confirmed": "📦 입고확정",
     "verified": "🚚 출고요청 확정",
     "completed": "🏁 완료",
+    "cancelled": "🚫 취소",
 }
+
+
+# ── 발주계획 취소(소프트)/복구 ──────────────────────────────────────────
+# status='cancelled' 로 두면 재발주 모니터링(nn-stock-forecast '로켓대기',
+# status='verified' 만 집계)·출고 흐름(탭3/4, inbound_confirmed/verified/completed)
+# 양쪽에서 자동 제외된다. 복구를 위해 직전 status 를 note 마커로 보존(스키마 변경 없음).
+_CANCEL_MARK = "[CANCELLED_FROM="
+
+
+def cancel_plan(plan_id: int) -> bool:
+    """발주계획 취소(소프트). status→'cancelled', 직전 status 를 note 마커로 보존.
+    이미 취소/완료면 False. 데이터는 그대로 보존되어 restore_plan 으로 복구 가능."""
+    from rocketgrowth.models import InboundPlan
+    with get_session() as s:
+        p = s.get(InboundPlan, plan_id)
+        if p is None or (p.status or "") in ("cancelled", "completed"):
+            return False
+        prev = p.status or "draft"
+        note = p.note or ""
+        if _CANCEL_MARK not in note:
+            note = note + ("\n" if note else "") + f"{_CANCEL_MARK}{prev}]"
+        p.note = note
+        p.status = "cancelled"
+        s.commit()
+    return True
+
+
+def restore_plan(plan_id: int) -> str | None:
+    """취소 복구. note 마커에서 직전 status 복원 + 마커 제거. 반환=복원 status (실패 None)."""
+    import re
+    from rocketgrowth.models import InboundPlan
+    with get_session() as s:
+        p = s.get(InboundPlan, plan_id)
+        if p is None or (p.status or "") != "cancelled":
+            return None
+        note = p.note or ""
+        m = re.search(r"\[CANCELLED_FROM=([a-z_]+)\]", note)
+        prev = m.group(1) if m else "inbound_confirmed"
+        note = re.sub(r"\n?\[CANCELLED_FROM=[a-z_]+\]", "", note).strip()
+        p.note = note or None
+        p.status = prev
+        s.commit()
+    return prev
 
 
 def get_fc_info(fc_name: str):
@@ -360,6 +404,8 @@ def derive_substatus_label(plan, has_attach_pdf: bool = False) -> str:
     has_attach_pdf 파라미터는 호환성을 위해 유지 (현재 라벨에 영향 없음).
     """
     s = plan.status or "draft"
+    if s == "cancelled":
+        return "🚫 취소"
     if s == "inbound_confirmed":
         return "📦 입고확정"
     if s == "verified":
