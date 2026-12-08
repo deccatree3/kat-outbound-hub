@@ -228,37 +228,6 @@ def _render_saved_plan_view(brand: str, brand_company: str, plan_id: int):
         unsafe_allow_html=True,
     )
 
-    # ── 발주계획 취소 / 복구 ──
-    from channels.rocketgrowth._helpers import cancel_plan, restore_plan, STATUS_LABELS
-    _pstatus = plan.status or "draft"
-    if _pstatus == "cancelled":
-        st.warning(
-            "🚫 이 발주계획은 **취소됨** 상태입니다 — 재발주 모니터링(로켓대기)·출고 흐름(탭3/4)에서 "
-            "제외됩니다. 데이터는 보존돼 있어 언제든 복구할 수 있습니다."
-        )
-        if st.button("♻️ 취소 복구", key=f"rg_{brand}_restore_{plan_id}", width="stretch",
-                     help="취소를 되돌려 원래 상태로 복원합니다."):
-            _restored = restore_plan(plan_id)
-            if _restored:
-                st.success(f"복구 완료 → {STATUS_LABELS.get(_restored, _restored)}")
-                st.rerun()
-            else:
-                st.error("복구 실패 — 상태를 확인하세요.")
-    elif _pstatus in ("inbound_confirmed", "verified"):
-        with st.expander("🚫 발주계획 취소 (잘못 만든 계획 / 실제 미납품)", expanded=False):
-            st.caption(
-                "실제로 납품하지 않을 계획을 취소합니다. 취소하면 **재발주 모니터링(로켓대기)에서 제외**되고 "
-                "출고 흐름(탭3/4)에도 안 나옵니다. **데이터는 보존**되어 언제든 복구할 수 있습니다."
-            )
-            _cok = st.checkbox("취소를 확인합니다", key=f"rg_{brand}_cancelchk_{plan_id}")
-            if st.button("🚫 이 발주계획 취소", key=f"rg_{brand}_cancel_{plan_id}",
-                         disabled=not _cok, width="stretch"):
-                if cancel_plan(plan_id):
-                    st.success(f"발주계획 #{plan_id} 취소됨 (복구 가능).")
-                    st.rerun()
-                else:
-                    st.error("취소 실패 — 이미 취소/완료 상태일 수 있습니다.")
-
     if not items:
         st.warning("이 plan 에 저장된 SKU 가 없습니다.")
         return
@@ -327,6 +296,79 @@ def _render_saved_plan_view(brand: str, brand_company: str, plan_id: int):
         jump_to_tab(1)
 
 
+def _render_cancel_restore_expander(brand: str, brand_company: str):
+    """발주계획 취소(소프트)/복구 — 체크박스 다중선택 (다른 메뉴 삭제 UI 와 동일 패턴).
+
+    취소: inbound_confirmed/verified → status='cancelled' (재발주 모니터링·출고 흐름에서 제외).
+    복구: cancelled → 직전 status 복원. 데이터 보존, 복구 가능.
+    """
+    from channels.rocketgrowth._helpers import cancel_plan, restore_plan, STATUS_LABELS
+    with get_session() as s:
+        plans = s.execute(
+            select(InboundPlan)
+            .where(
+                InboundPlan.company_name == brand_company,
+                InboundPlan.status.in_(['inbound_confirmed', 'verified', 'cancelled']),
+            )
+            .order_by(desc(InboundPlan.id)).limit(50)
+        ).scalars().all()
+    active = [p for p in plans if (p.status or '') in ('inbound_confirmed', 'verified')]
+    cancelled = [p for p in plans if (p.status or '') == 'cancelled']
+    if not active and not cancelled:
+        return
+
+    badge = f" · 취소됨 {len(cancelled)}건" if cancelled else ""
+    with st.expander(f"🚫 발주계획 취소 / 복구 (취소가능 {len(active)}건{badge})", expanded=False):
+        st.caption(
+            "실제로 납품하지 않을 계획을 **취소**하면 재발주 모니터링(로켓대기)·출고 흐름(탭3/4)에서 "
+            "제외됩니다. 데이터는 보존되어 **복구 가능**합니다."
+        )
+        if active:
+            st.markdown("**취소할 계획 선택**")
+            to_cancel = []
+            for p in active:
+                label = f"{format_plan_label(p)} · {STATUS_LABELS.get(p.status or '', p.status)}"
+                if st.checkbox(label, key=f"rg_{brand}_cxl_chk_{p.id}", value=False):
+                    to_cancel.append(p.id)
+            if st.button(
+                f"🚫 선택 취소 ({len(to_cancel)}건)",
+                key=f"rg_{brand}_cxl_btn", disabled=(not to_cancel),
+                type="primary", width="stretch",
+            ):
+                ok = 0
+                for pid in to_cancel:
+                    if cancel_plan(pid):
+                        ok += 1
+                        st.session_state.pop(f"rg_{brand}_cxl_chk_{pid}", None)
+                if ok:
+                    st.success(f"✅ {ok}건 취소됨 (복구 가능).")
+                    st.rerun()
+                else:
+                    st.error("취소 실패 — 이미 취소/완료 상태일 수 있습니다.")
+        if cancelled:
+            st.markdown("---")
+            st.markdown("**복구할 계획 선택 (현재 취소됨)**")
+            to_restore = []
+            for p in cancelled:
+                label = f"{format_plan_label(p)} · 🚫 취소"
+                if st.checkbox(label, key=f"rg_{brand}_rst_chk_{p.id}", value=False):
+                    to_restore.append(p.id)
+            if st.button(
+                f"♻️ 선택 복구 ({len(to_restore)}건)",
+                key=f"rg_{brand}_rst_btn", disabled=(not to_restore), width="stretch",
+            ):
+                ok = 0
+                for pid in to_restore:
+                    if restore_plan(pid):
+                        ok += 1
+                        st.session_state.pop(f"rg_{brand}_rst_chk_{pid}", None)
+                if ok:
+                    st.success(f"✅ {ok}건 복구됨.")
+                    st.rerun()
+                else:
+                    st.error("복구 실패 — 상태를 확인하세요.")
+
+
 def render(brand: str):
     """탭 1 메인 진입점.
 
@@ -337,6 +379,9 @@ def render(brand: str):
 
     # ─── 0. 발주 계획 선택 (신규 / 기존) ──────────────────
     selected_plan_id = _render_plan_picker(brand, brand_company)
+
+    # 발주계획 취소(소프트)/복구 — 체크박스 다중선택
+    _render_cancel_restore_expander(brand, brand_company)
 
     # picker 전환 시 stale state 정리 (기존 plan → 신규, 또는 plan A → plan B)
     _prev_key = f"rg_{brand}_prev_picker"
