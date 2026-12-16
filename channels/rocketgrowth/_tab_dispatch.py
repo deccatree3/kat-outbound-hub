@@ -313,6 +313,7 @@ def render(brand: str):
         try:
             mv_out = update_inventory_movement(
                 bytes(plan.movement_template_blob), data.sec_items, arr, fc, brand_company,
+                data.ship_prefix,
             )
             mv_name = f"쿠팡 재고이동건({brand_company})_{yyyymm}.xlsx"
             zip_items.append((mv_name, mv_out))

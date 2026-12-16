@@ -875,6 +875,7 @@ def update_inventory_movement(
     work_date: date,
     fc_name: str,
     company_short: str = "서현",
+    ship_label: str = "밀크런",
 ) -> bytes:
     """재고이동건: 숨겨진 'form' 시트를 복사 → 시트명 변경 → 입고수량 채움 → 불필요 행 삭제.
 
@@ -886,13 +887,13 @@ def update_inventory_movement(
 
     절차:
       1. 'form' 시트 복사
-      2. 시트명: MMDD(서현, 밀크런, FC)
+      2. 시트명: MMDD(서현, {ship_label}, FC) — ship_label = 밀크런|택배 (출고유형)
       3. 번들 상품의 D열에 입고수량 채움 (바코드 매칭)
       4. 관련 없는 행 삭제 (입고도 출고도 없을 행)
       5. A~G 필터 적용
     """
     wb = openpyxl.load_workbook(BytesIO(existing_xlsx_bytes))
-    sheet_name = f"{work_date.month:02d}{work_date.day:02d}({company_short}, 밀크런, {fc_name})"
+    sheet_name = f"{work_date.month:02d}{work_date.day:02d}({company_short}, {ship_label}, {fc_name})"
 
     # 동일명 시트 제거
     if sheet_name in wb.sheetnames:
