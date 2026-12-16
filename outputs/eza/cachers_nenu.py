@@ -110,11 +110,11 @@ def compute_affected_products(
     out: list[AffectedProduct] = []
     for code, qty in ordered.items():
         item = by_code[code]
-        # 재고 집계 키가 WMS 포맷마다 다르다:
-        #   다원(Document_*)   = '품목코드' = 캐처스 품목코드(code)
-        #   태영(현재고_*)      = '상품코드' = WMS 바코드(item.barcode)
-        # 둘 다 지원하도록 code → barcode 순으로 조회(폴백). 태영 전환 후 code 로만
-        # 조회하면 전 품목 avail=0 으로 품절 오판되던 버그 수정.
+        # 재고 집계 키 = 캐처스 품목코드(code). 다원 '품목코드' / 태영 '상품코드' 는
+        # 둘 다 캐처스 품목코드를 담으므로 get(code) 로 맞는다
+        # (2026-12-16 실파일 검증: 태영 현재고_* '상품코드' = 2YGW7N·5JE7J8 … = code).
+        # 단, 일부 품목은 태영이 '상품코드' 자리에 8809 바코드를 넣어두어 code 조회가
+        # 빗나가므로 item.barcode(8809) 로 폴백한다(태영 별도 '바코드' 컬럼은 현재 공란).
         _st = stock_agg.get(code) or stock_agg.get(item.barcode) or {}
         avail = int(_st.get("available_qty", 0) or 0)
         bq = box_qty_by_code.get(code)
