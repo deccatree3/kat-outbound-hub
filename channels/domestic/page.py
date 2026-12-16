@@ -252,6 +252,8 @@ def _section_daone(eza_rows, work_date, sequence, source_filename, session_info,
     held_codes = move_codes | watch_checked
     qty_by_code = {str(r["품목코드"]): int(r["이동수량"]) for _, r in edited.iterrows()}
     name_by_code = {str(r["품목코드"]): r["상품명"] for _, r in edited.iterrows()}
+    # 재고이동 발주서(요청서2)용 네뉴 상품코드(8809 바코드) — 매입리스트 기준
+    barcode_by_code = {a.code: a.barcode for a in affected}
 
     # 검토 리스트 요약 (확정 전, 체크 상태 실시간 반영)
     _, _, _excl_orders = split_held_orders(daone_rows_all, held_codes)
@@ -288,7 +290,12 @@ def _section_daone(eza_rows, work_date, sequence, source_filename, session_info,
         st.session_state["domestic_holding_confirmed"] = {
             "codes": sorted(held_codes),
             "items": [
-                {"name": name_by_code[c], "qty": qty_by_code.get(c, 0)}
+                {
+                    "name": name_by_code[c],
+                    "qty": qty_by_code.get(c, 0),
+                    "cachers_code": c,
+                    "nenu_code": barcode_by_code.get(c, ""),
+                }
                 for c in sorted(held_codes)
             ],
         }

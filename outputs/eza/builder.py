@@ -190,42 +190,42 @@ def build_eza_waybill_xlsx(daone_invoice_xls_bytes: bytes,
 
 # ─── 네뉴→캐처스 재고이동 이지어드민 발주서 (8컬럼) ───────────────────
 # 캐처스가 판 네뉴 매입리스트 상품이 캐처스 재고 품절일 때, 네뉴 측
-# 이지어드민 재고차감용 발주서. 수령인=캐처스(다원 아산센터)로 고정.
+# 이지어드민 재고차감용 발주서('요청서2' 포맷, 사용자 지정 2026-12-16).
+# 수취인 주소/연락처를 담지 않는다 — 태영 주소가 적히면 실제 택배가 그리로
+# 나갈 우려가 있어서(요청서1 제외). 상품 식별은 네뉴·캐처스 상품코드로.
 NENU_CACHERS_EZA_HEADERS = [
-    '순서', '주문번호', '수령인', '연락처', '주소', '상품명', '수량', '상품금액',
+    '몰명(또는 몰코드)', '출하의뢰번호', '출하의뢰항번', '고객주문번호',
+    '상품명', '상품코드(네이처뉴트리션)', '상품코드(캐처스)',
 ]
-_NC_RECIPIENT = '캐처스'
-_NC_PHONE = '1644-7827'
-_NC_ADDRESS = '충남 아산시 염치읍 서원리 72-16 2층 다원로지스틱스 아산센터'
+_NC_MALL = '000000000001'            # 몰명(몰코드) 고정값 (요청서 양식)
+_NC_REQUEST_LABEL = '네뉴→캐처스 재고이동'  # 출하의뢰번호 라벨 고정
 
 
 def build_nenu_to_cachers_eza_xls(items: List[Dict], work_date) -> bytes:
-    """네뉴→캐처스 재고이동 이지어드민 발주서 .xls.
+    """네뉴→캐처스 재고이동 이지어드민 발주서 .xls ('요청서2' 7컬럼 포맷).
 
-    items: [{'name': 상품명, 'qty': 확정수량}, ...] (상품별 1행).
-    주문번호 = '{work_date:YYYYMMDD}-{n}' (n=1..). 순서=1 고정 (샘플 기준,
-    각 상품이 단일 라인 1주문). 상품금액 빈값.
+    items: [{'name': 상품명, 'cachers_code': 캐처스 품목코드,
+             'nenu_code': 네뉴 상품코드(8809 바코드)}, ...] (상품별 1행).
+    - 몰명=고정 '000000000001', 출하의뢰번호='네뉴→캐처스 재고이동' 고정
+    - 출하의뢰항번=고객주문번호='{YYMMDD}-{n}' (n=1..)
+    - 수량/주소/수취인 컬럼 없음(요청서2) — 주소지로 실제 택배 출고되는 사고 방지.
     """
     wb = xlwt.Workbook(encoding='utf-8')
-    ws = wb.add_sheet('Sheet1')
+    ws = wb.add_sheet('요청서2')
 
     for ci, h in enumerate(NENU_CACHERS_EZA_HEADERS):
         ws.write(0, ci, h)
 
-    ymd = work_date.strftime('%Y%m%d')
+    yymmdd = work_date.strftime('%y%m%d')
     for idx, it in enumerate(items, start=1):
-        try:
-            qty = int(float(it.get('qty', 0) or 0))
-        except (ValueError, TypeError):
-            qty = 0
-        ws.write(idx, 0, 1)                       # 순서
-        ws.write(idx, 1, f"{ymd}-{idx}")          # 주문번호
-        ws.write(idx, 2, _NC_RECIPIENT)           # 수령인
-        ws.write(idx, 3, _NC_PHONE)               # 연락처
-        ws.write(idx, 4, _NC_ADDRESS)             # 주소
-        ws.write(idx, 5, (it.get('name') or '').strip())  # 상품명
-        ws.write(idx, 6, qty)                     # 수량
-        ws.write(idx, 7, '')                      # 상품금액 (빈값)
+        seq = f"{yymmdd}-{idx}"
+        ws.write(idx, 0, _NC_MALL)                             # 몰명(또는 몰코드)
+        ws.write(idx, 1, _NC_REQUEST_LABEL)                    # 출하의뢰번호
+        ws.write(idx, 2, seq)                                  # 출하의뢰항번
+        ws.write(idx, 3, seq)                                  # 고객주문번호
+        ws.write(idx, 4, (it.get('name') or '').strip())      # 상품명
+        ws.write(idx, 5, str(it.get('nenu_code') or '').strip())    # 상품코드(네이처뉴트리션)
+        ws.write(idx, 6, str(it.get('cachers_code') or '').strip())  # 상품코드(캐처스)
 
     bio = io.BytesIO()
     wb.save(bio)
