@@ -43,6 +43,12 @@ CHANNELS = {
     # cachers_qoo10 (통합) 은 분리 채널로 대체 — 사이드바 숨김 (직접 navigation 시 호환).
 }
 
+# 사이드바에 안 보이는 개발 중 채널 — URL ?ch=<key> 로만 진입 (검증 후 CHANNELS 로 이동).
+HIDDEN_CHANNELS = {
+    "cachers_qoo10_unified": {"label": "[캐처스] Qoo10 - 통합", "brand": "캐처스",
+                              "status": "🚧 개발 중 (URL 진입 전용)"},
+}
+
 ADMIN_PAGES = {
     "daone_combined": {"label": "🗂 통합 발주서", "desc": "채널별 저장 batch 모아 1개 다원 xlsx 다운로드"},
     "mapping": {"label": "🔧 상품 매핑", "desc": "전 채널 매핑 통합 관리 (조회/편집/삭제)"},
@@ -56,6 +62,12 @@ selected = st.sidebar.selectbox(
     options=list(CHANNELS.keys()),
     format_func=lambda k: CHANNELS[k]['label'],
 )
+
+_hidden_ch = st.query_params.get("ch")
+if _hidden_ch in HIDDEN_CHANNELS:
+    selected = _hidden_ch
+    st.sidebar.info(f"🔒 숨김 채널 보는 중: {HIDDEN_CHANNELS[_hidden_ch]['label']}  \n"
+                    "다른 채널로 가려면 주소의 `?ch=...` 를 지우세요.")
 
 st.sidebar.markdown("---")
 st.sidebar.markdown("**⚙️ 관리**")
@@ -84,11 +96,14 @@ if admin_selected != '(없음)':
         from admin.rocketgrowth_master.page import render_page
         render_page()
 else:
-    ch = CHANNELS[selected]
+    ch = CHANNELS.get(selected) or HIDDEN_CHANNELS[selected]
     st.subheader(f"{ch['label']}")
     st.caption(f"화주: {ch['brand']} · 상태: {ch['status']}")
 
-    if selected == "cachers_qoo10_korea":
+    if selected == "cachers_qoo10_unified":
+        from channels.cachers_qoo10.page import render_page
+        render_page()
+    elif selected == "cachers_qoo10_korea":
         from channels.cachers_qoo10_korea.page import render_page
         render_page()
     elif selected == "cachers_qoo10_jpn":

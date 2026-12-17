@@ -50,7 +50,7 @@ _ALLOWED_FROM = {
 _TS_COL = {DISPATCHED: 'dispatched_at', SHIPPING: 'shipped_at',
            DELIVERED: 'delivered_at', CANCELLED: 'cancelled_at'}
 # 전이와 함께 갱신 가능한 컬럼
-_EXTRA_COLS = {'kse_k_no', 'local_tracking_no', 'waybill', 'shipping_corp',
+_EXTRA_COLS = {'kse_k_no', 'local_tracking_no', 'region', 'waybill', 'shipping_corp',
                'qsm_stat', 'brief_id', 'batch_ref', 'note'}
 
 
@@ -72,6 +72,7 @@ CREATE TABLE IF NOT EXISTS {table} (
     status            TEXT NOT NULL,
     kse_k_no          TEXT,
     local_tracking_no TEXT,
+    region            TEXT,
     waybill           TEXT,
     shipping_corp     TEXT,
     qsm_stat          TEXT,
@@ -89,6 +90,7 @@ CREATE TABLE IF NOT EXISTS {table} (
     cancelled_at      TIMESTAMP,
     updated_at        TIMESTAMP DEFAULT (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Seoul')
 );
+ALTER TABLE {table} ADD COLUMN IF NOT EXISTS region TEXT;
 CREATE INDEX IF NOT EXISTS idx_{table}_status ON {table} (status, route);
 CREATE INDEX IF NOT EXISTS idx_{table}_pack ON {table} (pack_no);
 CREATE INDEX IF NOT EXISTS idx_{table}_collected ON {table} (collected_at DESC)
@@ -228,17 +230,22 @@ def record_error(order_no: str, action: str, message: str) -> None:
 
 
 _COLS = ['order_no', 'pack_no', 'route', 'carrier', 'class_flag', 'product_name',
-         'product_option', 'qty', 'status', 'kse_k_no', 'local_tracking_no', 'waybill',
+         'product_option', 'qty', 'status', 'kse_k_no', 'local_tracking_no', 'region', 'waybill',
          'shipping_corp', 'qsm_stat', 'brief_id', 'batch_ref', 'note', 'last_action',
          'last_error', 'error_count', 'collected_at', 'dispatched_at', 'shipped_at',
          'delivered_at', 'cancelled_at', 'updated_at']
 
 
 def list_orders(route: Optional[str] = None, statuses: Optional[Iterable[str]] = None,
-                days: Optional[int] = None, limit: int = 500) -> List[dict]:
-    """주문현황 조회. route='KR'/'JP', statuses=[...], days=최근 N일 수집분."""
+                days: Optional[int] = None, limit: int = 500,
+                include_raw: bool = False, order_nos: Optional[Iterable[str]] = None) -> List[dict]:
+    """주문현황 조회. route='KR'/'JP', statuses=[...], days=최근 N일 수집분.
+    include_raw=True 면 QSM 원본(raw_json, 수취인 포함)도 반환 — 접수 데이터 생성용."""
     ensure_schema()
+    cols = _COLS + (['raw_json'] if include_raw else [])
     where, vals = [], []
+    if order_nos is not None:
+        where.append('order_no = ANY(%s)'); vals.append([str(o) for o in order_nos])
     if route:
         where.append('route = %s'); vals.append(route)
     if statuses:
@@ -246,7 +253,7 @@ def list_orders(route: Optional[str] = None, statuses: Optional[Iterable[str]] =
     if days:
         where.append("collected_at >= (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Seoul') - (%s || ' days')::interval")
         vals.append(str(int(days)))
-    sql = f"SELECT {', '.join(_COLS)} FROM {TABLE}"
+    sql = f"SELECT {', '.join(cols)} FROM {TABLE}"
     if where:
         sql += ' WHERE ' + ' AND '.join(where)
     sql += ' ORDER BY collected_at DESC LIMIT %s'
@@ -255,7 +262,7 @@ def list_orders(route: Optional[str] = None, statuses: Optional[Iterable[str]] =
     try:
         with conn.cursor() as cur:
             cur.execute(sql, vals)
-            return [dict(zip(_COLS, r)) for r in cur.fetchall()]
+            return [dict(zip(cols, r)) for r in cur.fetchall()]
     finally:
         conn.close()
 
