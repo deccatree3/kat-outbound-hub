@@ -11,18 +11,28 @@ from channels.cachers_qoo10 import classify as C
 CHANNEL_JP = 'qoo10_japan'
 CHANNEL_KR = 'cachers_qoo10_kr'
 STATS = ('2', '3')    # 신규주문(배송요청) + 배송준비(QSM 수동 전이분)
+LOOKBACK_DAYS = 60    # QSM API 는 조회기간 필수 → 미처리 신규주문을 전부 덮을 만큼 넉넉히
+CHUNK_DAYS = 30       # 기간 제한 대비 분할 조회
 
 
-def fetch_qsm_orders(days: int = 30) -> List[dict]:
+def fetch_qsm_orders(days: int = LOOKBACK_DAYS) -> List[dict]:
+    """QSM 의 신규주문·배송준비 주문 전부(최근 days 일, 30일 단위 분할). 주문번호 중복 제거."""
     from qoo10 import api_client as qapi
     from utils.timezone import kst_today
-    today = kst_today()
-    sd = (today - datetime.timedelta(days=days)).strftime('%Y%m%d')
-    ed = today.strftime('%Y%m%d')
+    end = kst_today() + datetime.timedelta(days=1)
+    start = kst_today() - datetime.timedelta(days=days)
     sak = qapi.get_sak()
-    rows: List[dict] = []
-    for stat in STATS:
-        rows += qapi.fetch_orders(sak, sd, ed, stat)
+    seen, rows = set(), []
+    cur = start
+    while cur < end:
+        nxt = min(cur + datetime.timedelta(days=CHUNK_DAYS), end)
+        for stat in STATS:
+            for o in qapi.fetch_orders(sak, cur.strftime('%Y%m%d'), nxt.strftime('%Y%m%d'), stat):
+                k = str(o.get('orderNo'))
+                if k not in seen:
+                    seen.add(k)
+                    rows.append(o)
+        cur = nxt
     return rows
 
 
@@ -40,6 +50,6 @@ def classify_and_save(rows: List[dict], jp_map=None, kr_map=None) -> Dict:
     return summary
 
 
-def collect_and_save(days: int = 30) -> Dict:
+def collect_and_save(days: int = LOOKBACK_DAYS) -> Dict:
     """수집 + 저장. 반환: total/by_route/by_flag/mixed_packs/new/refreshed/kept/held"""
     return classify_and_save(fetch_qsm_orders(days))
