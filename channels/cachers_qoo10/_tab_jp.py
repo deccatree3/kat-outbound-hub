@@ -22,6 +22,26 @@ def _clear():
         st.session_state.pop(k, None)
 
 
+def briefed_keys(limit: int = 100) -> dict:
+    """이전 브리프(=출고요청서 작업, 완료분 포함)에 들어간 주문번호·장바구니번호 → 브리프 id.
+    기존 일본 채널 주문수집 중복감지와 같은 기준(최근 100개, 주문번호 OR 장바구니번호).
+    QSM 은 송장 등록 전까지 신규주문으로 남아 재수집되므로, 이미 출고요청서에 넣은 주문을 거른다."""
+    out = {}
+    try:
+        for pb in qgen.list_pending_briefs(include_consumed=True, limit=limit):
+            try:
+                content, _ = qgen.load_pending_brief(pb['id'])
+                for r in qgen.parse_qsm_csv(content):
+                    for k in (str(r.get('주문번호') or '').strip(), str(r.get('장바구니번호') or '').strip()):
+                        if k:
+                            out.setdefault(k, pb['id'])
+            except Exception:
+                continue
+    except Exception:
+        pass
+    return out
+
+
 def render():
     if st.session_state.get(_ORDERS):
         orders = st.session_state[_ORDERS]
@@ -54,11 +74,22 @@ def render():
         st.caption("출고요청 대기 중인 일본 주문이 없습니다. (📊 주문현황 탭에서 주문수집 후 표시)")
         return
 
-    df = pd.DataFrame([{'포함': True, '주문번호': r['order_no'], '장바구니': r['pack_no'],
+    prev = briefed_keys()
+
+    def _dup(r):
+        return prev.get(str(r['order_no'])) or prev.get(str(r['pack_no'] or ''))
+
+    dups = [r for r in rows if _dup(r)]
+    if dups:
+        st.error(f"⚠️ 이미 출고요청서에 들어간 주문 {len(dups)}건 — 중복 출고요청 방지를 위해 선택 해제했습니다. "
+                 "QSM 에 송장이 아직 없어 신규주문으로 다시 들어온 건입니다. 재발행이 필요할 때만 체크하세요.")
+    df = pd.DataFrame([{'포함': not _dup(r), '주문번호': r['order_no'], '장바구니': r['pack_no'],
+                        '중복': f"브리프 #{_dup(r)}" if _dup(r) else '',
                         '상품명': r['product_name'], '옵션': r['product_option'], '수량': r['qty']}
                        for r in rows])
     edited = st.data_editor(df, hide_index=True, width="stretch",
-                            disabled=['주문번호', '장바구니', '상품명', '옵션', '수량'], key="q10u_jp_pick")
+                            disabled=['주문번호', '장바구니', '중복', '상품명', '옵션', '수량'],
+                            key="q10u_jp_pick")
     picked = set(edited.loc[edited['포함'], '주문번호'].astype(str))
     sel = [r for r in rows if str(r['order_no']) in picked]
 
