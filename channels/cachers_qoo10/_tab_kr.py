@@ -53,9 +53,9 @@ def _section_create(rows):
         if bad:
             st.dataframe(pd.DataFrame(bad)[['pack_no', 'message']], hide_index=True)
 
-    if not creds.get('api_key'):
+    if not kse.active_key(creds):
         c2.button("📦 KSE 배송접수 실행", disabled=True, key="q10u_kr_run_dis", width="stretch",
-                  help="사이드바에 KSE 국내 API-Key 를 등록해야 합니다.")
+                  help="사이드바에 선택한 서버(테스트/실서버)의 KSE 국내 API-Key 를 등록해야 합니다.")
         return
     confirm = st.checkbox(f"{target} 에 {len(sel)}건을 실제로 배송접수합니다", key="q10u_kr_confirm")
     if c2.button("📦 KSE 배송접수 실행", type="primary", key="q10u_kr_run", width="stretch",

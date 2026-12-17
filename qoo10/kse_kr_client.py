@@ -57,7 +57,8 @@ CREATE TABLE IF NOT EXISTS kse_kr_credentials (
     api_key TEXT,
     use_test BOOLEAN DEFAULT TRUE,
     updated_at TIMESTAMP DEFAULT (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Seoul')
-)
+);
+ALTER TABLE kse_kr_credentials ADD COLUMN IF NOT EXISTS test_api_key TEXT;
 """
 
 
@@ -81,34 +82,43 @@ def load_credentials_from_db() -> Dict:
             if cur.fetchone()[0] is None:
                 conn.close()
                 return {}
-            cur.execute("SELECT api_key, use_test, updated_at FROM kse_kr_credentials WHERE id = 1")
+            cur.execute("SELECT column_name FROM information_schema.columns "
+                        "WHERE table_name = 'kse_kr_credentials' AND column_name = 'test_api_key'")
+            has_test_col = cur.fetchone() is not None
+            cols = 'api_key, use_test, updated_at' + (', test_api_key' if has_test_col else '')
+            cur.execute(f"SELECT {cols} FROM kse_kr_credentials WHERE id = 1")
             row = cur.fetchone()
         conn.close()
         if not row:
             return {}
-        return {'api_key': row[0], 'use_test': bool(row[1]), 'updated_at': row[2]}
+        return {'api_key': row[0], 'use_test': bool(row[1]), 'updated_at': row[2],
+                'test_api_key': row[3] if has_test_col else None}
     except Exception:
         return {}
 
 
-def save_credentials_to_db(api_key: Optional[str] = None, use_test: Optional[bool] = None) -> bool:
+def save_credentials_to_db(api_key: Optional[str] = None, use_test: Optional[bool] = None,
+                           test_api_key: Optional[str] = None) -> bool:
+    """api_key=실서버 키, test_api_key=테스트서버 키(테스트서버는 계정이 별도라 키도 별도). 빈 값은 기존 유지."""
     pg = _pg()
     if not pg:
         return False
     cur_v = load_credentials_from_db()
     key = api_key or cur_v.get('api_key')
+    tkey = test_api_key or cur_v.get('test_api_key')
     test = cur_v.get('use_test', True) if use_test is None else bool(use_test)
     try:
         conn = pg.connect()
         with conn.cursor() as cur:
             cur.execute(_CREDS_DDL)
             cur.execute("""
-                INSERT INTO kse_kr_credentials (id, api_key, use_test, updated_at)
-                VALUES (1, %s, %s, (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Seoul'))
+                INSERT INTO kse_kr_credentials (id, api_key, test_api_key, use_test, updated_at)
+                VALUES (1, %s, %s, %s, (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Seoul'))
                 ON CONFLICT (id) DO UPDATE SET api_key = EXCLUDED.api_key,
+                    test_api_key = EXCLUDED.test_api_key,
                     use_test = EXCLUDED.use_test,
                     updated_at = (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Seoul')
-            """, (key, test))
+            """, (key, tkey, test))
         conn.commit()
         conn.close()
         return True
@@ -117,28 +127,40 @@ def save_credentials_to_db(api_key: Optional[str] = None, use_test: Optional[boo
 
 
 def load_credentials() -> Dict:
-    creds = {'api_key': None, 'use_test': True}
+    creds = {'api_key': None, 'test_api_key': None, 'use_test': True}
     db = load_credentials_from_db()
-    if db.get('api_key'):
-        creds.update(api_key=db['api_key'], use_test=db.get('use_test', True))
+    if db:
+        creds.update(api_key=db.get('api_key'), test_api_key=db.get('test_api_key'),
+                     use_test=db.get('use_test', True))
     try:
         import streamlit as st  # type: ignore
         sec = st.secrets.get('kse_kr', {})
         if sec.get('api_key'):
             creds['api_key'] = sec['api_key']
+        if sec.get('test_api_key'):
+            creds['test_api_key'] = sec['test_api_key']
         if 'use_test' in sec:
             creds['use_test'] = bool(sec['use_test'])
     except Exception:
         pass
     if os.environ.get('KSE_KR_API_KEY'):
         creds['api_key'] = os.environ['KSE_KR_API_KEY']
+    if os.environ.get('KSE_KR_TEST_API_KEY'):
+        creds['test_api_key'] = os.environ['KSE_KR_TEST_API_KEY']
     if os.environ.get('KSE_KR_USE_TEST') is not None:
         creds['use_test'] = os.environ['KSE_KR_USE_TEST'] not in ('0', 'false', 'False', '')
     return creds
 
 
+def active_key(creds: Optional[Dict] = None, use_test: Optional[bool] = None) -> Optional[str]:
+    """사용할 서버(테스트/실서버)에 맞는 키."""
+    c = creds if creds is not None else load_credentials()
+    t = c.get('use_test', True) if use_test is None else use_test
+    return c.get('test_api_key') if t else c.get('api_key')
+
+
 def has_credentials() -> bool:
-    return bool(load_credentials().get('api_key'))
+    return bool(active_key())
 
 
 # ───────────────────────── 요청 데이터 구성 ─────────────────────────
@@ -269,10 +291,12 @@ def _base(use_test: Optional[bool]) -> str:
 
 def _post(api: str, body, plaintext: bool = False, api_key: Optional[str] = None,
           use_test: Optional[bool] = None) -> dict:
-    key = api_key or load_credentials().get('api_key')
+    c = load_credentials()
+    t = c.get('use_test', True) if use_test is None else use_test
+    key = api_key or active_key(c, t)
     if not key:
-        raise KseKrError('KSE 국내 API-Key 가 없습니다 (KSE_KR_API_KEY / secrets[kse_kr] / DB).')
-    url = f'{_base(use_test)}/{api}/kr'
+        raise KseKrError(f"KSE 국내 {'테스트서버' if t else '실서버'} API-Key 가 없습니다.")
+    url = f'{BASE_TEST if t else BASE_LIVE}/{api}/kr'
     headers = {'KSE-APIKey': key}
     if plaintext:
         headers['Content-Type'] = 'text/plain; charset=utf-8'

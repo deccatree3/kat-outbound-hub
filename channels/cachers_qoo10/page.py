@@ -16,16 +16,20 @@ import streamlit as st
 def _render_kse_kr_sidebar():
     from qoo10 import kse_kr_client as kse
     c = kse.load_credentials()
-    with st.sidebar.expander("🔑 KSE 국내 API-Key", expanded=not c.get('api_key')):
-        st.caption("상태: " + ("✅ 등록됨" if c.get('api_key') else "❌ 미등록")
-                   + " · 대상: " + ("🧪 테스트서버" if c.get('use_test', True) else "🚚 실서버"))
-        key = st.text_input("API-Key", type="password", key="q10u_ksekr_key",
-                            placeholder="KSEOMS 발급 키 (비우면 기존값 유지)")
+    live_ok, test_ok = bool(c.get('api_key')), bool(c.get('test_api_key'))
+    with st.sidebar.expander("🔑 KSE 국내 API-Key", expanded=not (live_ok and test_ok)):
+        st.caption(f"실서버 키: {'✅ 등록됨' if live_ok else '❌ 미등록'} · "
+                   f"테스트서버 키: {'✅ 등록됨' if test_ok else '❌ 미등록'}")
+        st.caption("사용 중: " + ("🧪 테스트서버" if c.get('use_test', True) else "🚚 실서버(실제 접수)"))
+        key = st.text_input("실서버 API-Key", type="password", key="q10u_ksekr_key",
+                            placeholder="kseoms.com 발급 키 (비우면 기존값 유지)")
+        tkey = st.text_input("테스트서버 API-Key", type="password", key="q10u_ksekr_tkey",
+                             placeholder="test.kseoms.com 발급 키 (비우면 기존값 유지)")
         test = st.checkbox("테스트서버 사용 (test.kseoms.com)", value=c.get('use_test', True),
                            key="q10u_ksekr_test",
-                           help="끄면 실서버(api.kokusai.express)로 실제 배송접수됩니다.")
+                           help="켜면 테스트서버 키로 연습 접수, 끄면 실서버 키로 실제 배송접수됩니다.")
         if st.button("저장", key="q10u_ksekr_save", width="stretch"):
-            if kse.save_credentials_to_db(api_key=key or None, use_test=test):
+            if kse.save_credentials_to_db(api_key=key or None, test_api_key=tkey or None, use_test=test):
                 st.success("저장됨")
                 st.rerun()
             else:
