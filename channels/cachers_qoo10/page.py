@@ -33,11 +33,9 @@ def _render_kse_kr_sidebar():
 
 
 def render_page():
-    from channels.cachers_qoo10_jpn._stepper import (
-        render_credentials_sidebar, render_kse_credentials_sidebar,
-    )
+    # KSE 일본 OMS 로그인은 통합 채널 화면에서 쓰지 않음(송장은 kse_auto_sync cron 이 DB 값 사용) → 사이드바 제외
+    from channels.cachers_qoo10_jpn._stepper import render_credentials_sidebar
     render_credentials_sidebar()
-    render_kse_credentials_sidebar()
     _render_kse_kr_sidebar()
 
     st.warning("🚧 **개발 중인 통합 채널**입니다. 운영은 기존 Qoo10-국내 / Qoo10-일본 채널을 사용하세요. "
