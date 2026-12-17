@@ -33,6 +33,7 @@ CHANNELS = {
     "domestic":              {"label": "[네뉴+캐처스] 일반판매",   "brand": "네뉴/캐처스", "status": "✅ 운영"},
     "cachers_qoo10_korea":   {"label": "[캐처스] Qoo10-국내",      "brand": "캐처스",      "status": "✅ 운영 (분리 — 국내 출고 흐름)"},
     "cachers_qoo10_jpn":     {"label": "[캐처스] Qoo10-일본",      "brand": "캐처스",      "status": "✅ 운영 (분리 — 일본 출고 흐름)"},
+    "cachers_qoo10_unified": {"label": "[캐처스] Qoo10 - 통합",    "brand": "캐처스",      "status": "🚧 개발 중"},
     "nenu_rocketgrowth":     {"label": "[네뉴] 로켓그로스",        "brand": "네뉴",        "status": "✅ 운영 (자매 이전)"},
     "cachers_rocketgrowth":  {"label": "[캐처스] 로켓그로스",      "brand": "캐처스",      "status": "✅ 운영 (자매 이전)"},
     "cachers_makers":        {"label": "[캐처스] 메이커스",        "brand": "캐처스",      "status": "✅ 운영"},
@@ -44,10 +45,7 @@ CHANNELS = {
 }
 
 # 사이드바에 안 보이는 개발 중 채널 — URL ?ch=<key> 로만 진입 (검증 후 CHANNELS 로 이동).
-HIDDEN_CHANNELS = {
-    "cachers_qoo10_unified": {"label": "[캐처스] Qoo10 - 통합", "brand": "캐처스",
-                              "status": "🚧 개발 중 (URL 진입 전용)"},
-}
+HIDDEN_CHANNELS = {}
 
 ADMIN_PAGES = {
     "daone_combined": {"label": "🗂 통합 발주서", "desc": "채널별 저장 batch 모아 1개 다원 xlsx 다운로드"},
