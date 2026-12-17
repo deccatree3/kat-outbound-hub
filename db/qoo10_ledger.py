@@ -228,6 +228,26 @@ def transition(order_nos: Iterable[str], to_status: str, action: str = '',
     return out
 
 
+def set_fields(order_nos: Iterable[str], action: str = '', **fields) -> int:
+    """상태는 그대로 두고 보조 칸만 갱신(예: qsm_stat='3'). 갱신 행 수 반환."""
+    bad = set(fields) - _EXTRA_COLS
+    if bad or not fields:
+        raise ValueError(f'unsupported fields {bad or "(none)"}')
+    ensure_schema()
+    sets = [f'{k} = %s' for k in fields] + [
+        'last_action = %s', "updated_at = (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Seoul')"]
+    sql = f"UPDATE {TABLE} SET {', '.join(sets)} WHERE order_no = ANY(%s)"
+    conn = pg.connect()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(sql, list(fields.values()) + [action or 'set', [str(o) for o in order_nos]])
+            n = cur.rowcount
+        conn.commit()
+    finally:
+        conn.close()
+    return n
+
+
 def record_error(order_no: str, action: str, message: str) -> None:
     """API 실패 기록(상태 유지)."""
     ensure_schema()

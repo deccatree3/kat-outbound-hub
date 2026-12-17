@@ -42,7 +42,7 @@ def _collect_bar():
     c2, _ = st.columns([2, 3])
     if c2.button("🔄 주문수집 (QSM)", type="primary", width="stretch", key="q10u_col_fetch",
                  disabled=not qapi.has_credentials(),
-                 help="QSM 의 신규주문·배송준비 주문을 전부 가져와 국내/일본 판정 후 바로 저장합니다."):
+                 help="QSM 신규주문을 전부 가져와 국내/일본 판정 후 저장하고, QSM 을 배송준비로 바꿉니다."):
         from channels.cachers_qoo10.collect import collect_and_save
         with st.spinner("QSM 조회·저장 중..."):
             try:
@@ -54,9 +54,21 @@ def _collect_bar():
         if 'error' in res:
             st.error(f"수집 실패: {res['error']}")
         else:
-            st.success(f"가져옴 {res['total']}건 (국내 {res['by_route'].get('KR', 0)} · 일본 "
-                       f"{res['by_route'].get('JP', 0)}) → 신규 {res['new']} · 갱신 {res['refreshed']} · "
-                       f"진행 중 유지 {res['kept']}" + (f" · ⚠️ 보류 {res['held']}" if res['held'] else ""))
+            msg = (f"새로 수집 {res['total']}건 (국내 {res['by_route'].get('KR', 0)} · "
+                   f"일본 {res['by_route'].get('JP', 0)})")
+            if res.get('already'):
+                msg += f" · 이미 수집된 주문 {res['already']}건 제외"
+            if res.get('held'):
+                msg += f" · ⚠️ 보류 {res['held']}건"
+            if res.get('released'):
+                msg += f" · 보류 해제 {res['released']}건"
+            st.success(msg)
+            if res.get('ready_fail'):
+                st.warning(f"QSM 배송준비 전환 실패 {res['ready_fail']}건 (성공 {res.get('ready_ok', 0)}건) — "
+                           f"{res.get('ready_msg', '')}  \n실패 건은 다음 주문수집 때 전환을 다시 시도합니다 "
+                           "(대시보드에는 이미 수집됨으로 남아 중복되지 않음).")
+            elif res.get('ready_ok'):
+                st.caption(f"QSM 배송준비 전환 {res['ready_ok']}건 완료")
 
 
 def _stats_table(days: int):

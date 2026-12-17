@@ -36,10 +36,16 @@ CREATE TABLE IF NOT EXISTS hub_alert_log (
 
 
 def count_new_orders() -> dict:
-    """QSM 신규주문(상태 2) 개수 — 택배사 기준 국내/일본."""
-    from channels.cachers_qoo10.collect import fetch_qsm_orders
+    """QSM 신규주문(상태 2) 중 대시보드에 아직 수집 안 된 주문 개수 — 택배사 기준 국내/일본.
+    (수집했지만 QSM 배송준비 전환이 실패해 신규주문으로 남은 건은 제외)"""
+    from channels.cachers_qoo10.collect import fetch_qsm_orders, already_collected
     from channels.cachers_qoo10.classify import carrier_route, KR, JP
     rows = fetch_qsm_orders(stats=('2',))
+    try:
+        prev = already_collected([str(r.get('orderNo')) for r in rows])
+    except Exception:
+        prev = {}
+    rows = [r for r in rows if str(r.get('orderNo')) not in prev]
     c = {'total': len(rows), KR: 0, JP: 0, 'unknown': 0}
     for r in rows:
         route = carrier_route(r.get('DeliveryCompany') or '')

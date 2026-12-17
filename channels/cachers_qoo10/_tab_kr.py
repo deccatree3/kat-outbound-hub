@@ -6,7 +6,6 @@ import streamlit as st
 
 from channels.cachers_qoo10 import kr_outputs as KO
 from db import qoo10_ledger as L
-from qoo10 import api_client as qapi
 from qoo10 import kse_kr_client as kse
 from utils.timezone import kst_now, kst_today
 
@@ -20,27 +19,8 @@ def _recent_dispatched_raw(hours: int = 24):
             if r.get('dispatched_at') and r['dispatched_at'] >= cutoff and r.get('raw_json')]
 
 
-def _section_ready(rows):
-    """QSM 배송준비(상태 2→3) 전이 — 기존 국내 채널 기능. 새 큐텐 API ID 필요."""
-    pending = [r for r in rows if '(2)' in str((r.get('raw_json') or {}).get('shippingStatus', ''))]
-    st.markdown("##### 1) QSM 배송준비 전이")
-    if not pending:
-        st.caption("신규주문(배송요청) 상태인 국내 주문이 없습니다.")
-        return
-    st.caption(f"신규주문 상태 {len(pending)}건 → 배송준비로 변경. "
-               "(구형 큐텐 인증키는 쓰기가 막혀 있어 새 API ID 등록 전에는 실패합니다)")
-    if st.button(f"🚚 배송준비 전이 ({len(pending)}건)", key="q10u_kr_ready", width="stretch"):
-        try:
-            res = qapi.set_seller_check_yn(qapi.get_sak(), [r['order_no'] for r in pending],
-                                           kst_today().strftime('%Y%m%d'))
-            (st.success if res['ok'] else st.error)(
-                f"성공 {res['count']}건 / 실패 {res['fail_order_nos'] or '없음'} ({res['msg']})")
-        except Exception as ex:
-            st.error(f"호출 실패: {ex}")
-
-
 def _section_create(rows):
-    st.markdown("##### 2) KSE 배송접수 (K번호 발급)")
+    st.markdown("##### 1) KSE 배송접수 (송장번호 발급)")
     if not rows:
         st.caption("접수 대기 중인 국내 주문이 없습니다. (📊 주문현황 탭에서 주문수집 후 표시)")
         return
@@ -101,7 +81,7 @@ def _section_create(rows):
 
 
 def _section_outputs():
-    st.markdown("##### 3) 물류센터 전달 파일")
+    st.markdown("##### 2) 물류센터 전달 파일")
     c1, c2, c3 = st.columns(3)
     day = c1.date_input("출고지시일", value=kst_today(), key="q10u_kr_day")
     seq = c2.number_input("차수", min_value=1, max_value=20, value=1, key="q10u_kr_seq")
@@ -141,8 +121,6 @@ def render():
     held = L.list_orders(route='KR', statuses=[L.HOLD], limit=2000)
     if held:
         st.warning(f"⚠️ 보류 {len(held)}건은 접수 대상에서 제외됩니다 (📊 주문현황에서 확인).")
-    _section_ready(rows)
-    st.divider()
     _section_create(rows)
     st.divider()
     _section_outputs()
