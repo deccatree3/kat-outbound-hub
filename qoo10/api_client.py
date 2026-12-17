@@ -2,9 +2,16 @@
 Qoo10 QAPI 클라이언트 (정식 모듈).
 
 검증된 호출 흐름:
-  - 인증: CertificationAPI.CreateCertificationKey → SAK 발급
+  - 인증: QSM 발급 인증키(GiosisCertificationKey=api_key)를 그대로 'key' 로 사용
   - 신규 주문: ShippingBasic.GetShippingInfo_v2 (ShippingStat=2 = 배송요청)
   - 송장 등록: ShippingBasic.SetSendingInfo (OrderNo + ShippingCorp + TrackingNo)
+
+⚠️ 2026-12-17 인증 모델 변경 (실파일 검증):
+  레거시 CertificationAPI.CreateCertificationKey(user_id+pwd → 단기 SAK) 는
+  이제 ResultCode=-2 'システムエラー' 만 반환(비번 정오 무관)하여 폐기됨.
+  → get_sak() 은 발급 인증키(api_key)를 그대로 반환하고, 모든 호출은 key=api_key.
+  KSE OMS 가 정상 동작하던 이유도 이 직접 키 방식이기 때문.
+  user_id/password 는 API 호출에 더 이상 사용되지 않음(DB 보관/만료표시용).
 
 자격증명: config.json (qoo10_api_key / qoo10_user_id / qoo10_password)
 또는 환경변수 QOO10_API_KEY / QOO10_USER_ID / QOO10_PASSWORD.
@@ -243,36 +250,23 @@ def has_credentials() -> bool:
 def get_sak(api_key: Optional[str] = None,
             user_id: Optional[str] = None,
             password: Optional[str] = None) -> str:
-    """인증키(SAK) 발급. 인자 미지정 시 config.json/환경변수에서 로드.
-    실패 시 RuntimeError. 성공 시 SAK 문자열 반환.
-    """
-    if api_key is None or user_id is None or password is None:
-        c = load_credentials()
-        api_key = api_key or c['api_key']
-        user_id = user_id or c['user_id']
-        password = password or c['password']
-    if not all((api_key, user_id, password)):
-        raise RuntimeError("Qoo10 API 자격증명이 없습니다 (api_key / user_id / password)")
+    """API 호출용 인증키(key) 반환.
 
-    headers = {
-        "Content-Type": "application/x-www-form-urlencoded",
-        "GiosisCertificationKey": api_key,
-        "QAPIVersion": "1.0",
-    }
-    params = {"returnType": "text/xml", "user_id": user_id, "pwd": password}
-    r = requests.post(CERT_URL, headers=headers, data=params, timeout=30)
-    try:
-        root = ET.fromstring(r.text)
-    except ET.ParseError as e:
-        raise RuntimeError(f"SAK 응답 파싱 실패: {e}; body={r.text[:300]}")
-    rcode = root.findtext('.//ResultCode')
-    rmsg = root.findtext('.//ResultMsg') or ''
-    if rcode != '0':
-        raise RuntimeError(f"SAK 발급 실패 (ResultCode={rcode}, {rmsg})")
-    sak = (root.findtext('.//ResultObject') or '').strip()
-    if not sak:
-        raise RuntimeError(f"SAK 응답에 ResultObject 없음: {r.text[:300]}")
-    return sak
+    ⚠️ 2026-12-17 변경: Qoo10 QAPI 가 레거시 SAK 발급
+    (CertificationAPI.CreateCertificationKey, user_id+pwd → 단기 SAK)을 폐기했다.
+    해당 메서드는 현재 올바른 자격증명으로도 ResultCode=-2 'システムエラー' 만 반환
+    (비번/유저 정오 무관 = 서버측 메서드 폐기). 실파일 검증 결과 QSM 발급 인증키
+    (GiosisCertificationKey=api_key)를 그대로 'key' 파라미터로 쓰면 code=0 SUCCESS.
+    → 더 이상 네트워크 교환 없이 api_key 를 그대로 반환한다.
+
+    user_id/password 인자는 하위호환을 위해 유지하나 사용하지 않는다.
+    인자 미지정 시 load_credentials() 에서 로드. api_key 없으면 RuntimeError.
+    """
+    if not api_key:
+        api_key = load_credentials().get('api_key')
+    if not api_key:
+        raise RuntimeError("Qoo10 API 인증키(api_key)가 없습니다")
+    return api_key
 
 
 def fetch_orders(sak: str,
