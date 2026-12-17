@@ -42,7 +42,7 @@ def _section_ready(rows):
 def _section_create(rows):
     st.markdown("##### 2) KSE 배송접수 (K번호 발급)")
     if not rows:
-        st.caption("접수 대기 중인 국내 주문이 없습니다. (주문수집 → 저장 후 표시)")
+        st.caption("접수 대기 중인 국내 주문이 없습니다. (📊 주문현황 탭에서 주문수집 후 표시)")
         return
     packages = KO.build_packages(rows)
     conflicts = KO.recipient_conflicts(packages, _recent_dispatched_raw())

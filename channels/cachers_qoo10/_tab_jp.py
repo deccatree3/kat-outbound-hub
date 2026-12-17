@@ -51,7 +51,7 @@ def render():
     if held:
         st.warning(f"⚠️ 보류 {len(held)}건은 제외됩니다 (📊 주문현황에서 확인).")
     if not rows:
-        st.caption("출고요청 대기 중인 일본 주문이 없습니다. (주문수집 → 저장 후 표시)")
+        st.caption("출고요청 대기 중인 일본 주문이 없습니다. (📊 주문현황 탭에서 주문수집 후 표시)")
         return
 
     df = pd.DataFrame([{'포함': True, '주문번호': r['order_no'], '장바구니': r['pack_no'],

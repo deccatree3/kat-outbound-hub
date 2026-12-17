@@ -282,6 +282,34 @@ def stuck(days: int = 2, statuses: Iterable[str] = (COLLECTED, DISPATCHED)) -> L
         conn.close()
 
 
+def stats_by_day(days: int = 30) -> List[dict]:
+    """출고처 × 주문수집일 × 상태 건수. [{'route','collected_date','status','n'}]"""
+    ensure_schema()
+    sql = (f"SELECT route, collected_at::date AS d, status, COUNT(*) FROM {TABLE} "
+           f"WHERE collected_at >= (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Seoul') - (%s || ' days')::interval "
+           f"GROUP BY route, d, status")
+    conn = pg.connect(autocommit=True)
+    try:
+        with conn.cursor() as cur:
+            cur.execute(sql, (str(int(days)),))
+            return [{'route': r, 'collected_date': d, 'status': s, 'n': n}
+                    for r, d, s, n in cur.fetchall()]
+    finally:
+        conn.close()
+
+
+def last_collected_at():
+    """가장 최근 수집(저장) 시각, 없으면 None."""
+    ensure_schema()
+    conn = pg.connect(autocommit=True)
+    try:
+        with conn.cursor() as cur:
+            cur.execute(f"SELECT MAX(updated_at) FROM {TABLE} WHERE last_action = 'collect'")
+            return cur.fetchone()[0]
+    finally:
+        conn.close()
+
+
 def counts(route: Optional[str] = None) -> Dict[str, int]:
     """상태별 건수(진행 중 + 최근 30일 종료)."""
     ensure_schema()
