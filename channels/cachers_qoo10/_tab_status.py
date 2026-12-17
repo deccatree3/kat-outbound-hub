@@ -60,19 +60,13 @@ def _stats_table(days: int):
         st.info("수집된 주문이 없습니다. 위 '주문수집'을 눌러 주세요.")
         return
     df = pd.DataFrame(rows)
-    pv = df.pivot_table(index=['route', 'collected_date'], columns='status', values='n',
-                        aggfunc='sum', fill_value=0)
-    for s in STAT_COLS:
-        if s not in pv.columns:
-            pv[s] = 0
-    pv = pv[STAT_COLS].reset_index().sort_values(['collected_date', 'route'], ascending=[False, True])
-    pv['합계'] = pv[STAT_COLS].sum(axis=1)
-    pv['route'] = pv['route'].map(ROUTE_LABEL).fillna(pv['route'])
-    pv = pv.rename(columns={'route': '출고처', 'collected_date': '주문수집일',
-                            **{s: L.STATUS_LABEL[s] for s in STAT_COLS}})
-    if not pv['보류'].any():
-        pv = pv.drop(columns=['보류'])
-    st.dataframe(pv, hide_index=True, width="stretch")
+    df['route'] = df['route'].map(ROUTE_LABEL).fillna(df['route'])
+    df = df.rename(columns={'route': '출고처', 'collected_date': '수집날짜', 'collected': '수집',
+                            'dispatched': '출고지시', 'shipping': '배송중', 'delivered': '배송완료',
+                            'cancelled': '취소'})
+    st.dataframe(df[['출고처', '수집날짜', '수집', '출고지시', '배송중', '배송완료', '취소']],
+                 hide_index=True, width="stretch")
+    st.caption("누적 기준 — 수집: 그날 수집한 전체 · 출고지시/배송중/배송완료: 그 단계까지 간 건수")
 
 
 def _hold_section():
@@ -107,7 +101,7 @@ def render():
     days = int(f3.number_input("최근 N일 수집분", min_value=1, max_value=365, value=30,
                                key="q10u_st_days"))
 
-    st.markdown("##### 출고처·주문수집일별 현황")
+    st.markdown("##### 출고처·수집날짜별 현황")
     _stats_table(days)
 
     st.markdown("##### 세부 주문내역 (주문번호 단위)")

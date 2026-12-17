@@ -283,17 +283,31 @@ def stuck(days: int = 2, statuses: Iterable[str] = (COLLECTED, DISPATCHED)) -> L
 
 
 def stats_by_day(days: int = 30) -> List[dict]:
-    """출고처 × 주문수집일 × 상태 건수. [{'route','collected_date','status','n'}]"""
+    """출고처 × 수집날짜별 누적(퍼널) 건수.
+    수집=그날 수집 전체 / 출고지시·배송중·배송완료=그 단계에 도달한 건(건너뛴 경우 포함) / 취소.
+    [{'route','collected_date','collected','dispatched','shipping','delivered','cancelled'}]
+    """
     ensure_schema()
-    sql = (f"SELECT route, collected_at::date AS d, status, COUNT(*) FROM {TABLE} "
-           f"WHERE collected_at >= (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Seoul') - (%s || ' days')::interval "
-           f"GROUP BY route, d, status")
+    sql = f"""
+        SELECT route, collected_at::date AS d,
+               COUNT(*),
+               COUNT(*) FILTER (WHERE dispatched_at IS NOT NULL OR shipped_at IS NOT NULL
+                                OR delivered_at IS NOT NULL),
+               COUNT(*) FILTER (WHERE shipped_at IS NOT NULL OR delivered_at IS NOT NULL),
+               COUNT(*) FILTER (WHERE delivered_at IS NOT NULL),
+               COUNT(*) FILTER (WHERE status = '{CANCELLED}')
+        FROM {TABLE}
+        WHERE collected_at >= (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Seoul') - (%s || ' days')::interval
+        GROUP BY route, d
+        ORDER BY d DESC, route
+    """
     conn = pg.connect(autocommit=True)
     try:
         with conn.cursor() as cur:
             cur.execute(sql, (str(int(days)),))
-            return [{'route': r, 'collected_date': d, 'status': s, 'n': n}
-                    for r, d, s, n in cur.fetchall()]
+            keys = ('route', 'collected_date', 'collected', 'dispatched', 'shipping',
+                    'delivered', 'cancelled')
+            return [dict(zip(keys, r)) for r in cur.fetchall()]
     finally:
         conn.close()
 
