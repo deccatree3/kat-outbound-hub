@@ -94,7 +94,9 @@ def _section_create(rows):
                 for o in orders:
                     L.record_error(o, 'kse_create', f"{r['code']} {r['message']}")
         (st.success if ok_n == len(res) else st.warning)(f"접수 성공 {ok_n} / {len(res)}건")
-        st.dataframe(pd.DataFrame(res)[['pack_no', 'ok', 'k_no', 'status_desc', 'message']],
+        st.dataframe(pd.DataFrame(res)[['pack_no', 'ok', 'k_no', 'status_desc', 'message']].rename(
+                         columns={'pack_no': '장바구니', 'ok': '성공', 'k_no': '송장번호(KSE 접수번호)',
+                                  'status_desc': 'KSE 상태', 'message': '메시지'}),
                      hide_index=True, width="stretch")
 
 
@@ -114,7 +116,7 @@ def _section_outputs():
     out = KO.build_kr_outputs(rows, day, int(seq), lane)
     if out['unknown']:
         st.error(f"🆕 다원 SKU 매핑이 없는 상품 {len(out['unknown'])}건 — 매핑 등록 후 다시 열면 발주서가 생성됩니다.")
-        st.dataframe(pd.DataFrame(out['unknown'])[['상품명(판매마켓대표상품명)', '옵션명']].drop_duplicates(),
+        st.dataframe(pd.DataFrame(out['unknown'])[['상품명', '옵션명']].drop_duplicates(),
                      hide_index=True)
     if out['missing_glyphs']:
         st.warning("라벨 폰트에 없는 글자가 있어 □로 찍힐 수 있습니다: "

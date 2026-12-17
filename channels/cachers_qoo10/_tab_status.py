@@ -12,7 +12,7 @@ ALL_STATUS = STAT_COLS
 
 
 DETAIL_COLS = ['주문번호', '장바구니', '출고처', '상태', '주문수집', '출고지시', '배송중', '배송완료',
-               '상품명', '옵션', '수량', '택배사', '분류', 'K번호', '송장', '최근 오류']
+               '상품명', '옵션', '수량', '택배사', '분류', '송장번호', '최근 오류']
 
 
 def to_frame(rows):
@@ -22,10 +22,12 @@ def to_frame(rows):
     df['출고처'] = df['route'].map(ROUTE_LABEL).fillna(df['route'])
     df['상태'] = df['status'].map(L.STATUS_LABEL).fillna(df['status'])
     df['분류'] = df['class_flag'].map(FLAG_LABEL).fillna(df['class_flag'])
+    # 송장번호: 큐텐에 등록한 값 우선, 없으면 국내 KSE 접수번호(K…) — 국내는 접수번호가 곧 송장번호
+    df['송장번호'] = df['waybill'].where(df['waybill'].notna() & (df['waybill'] != ''), df['kse_k_no'])
     df = df.rename(columns={
         'order_no': '주문번호', 'pack_no': '장바구니', 'carrier': '택배사',
         'product_name': '상품명', 'product_option': '옵션', 'qty': '수량',
-        'kse_k_no': 'K번호', 'waybill': '송장', 'last_error': '최근 오류',
+        'last_error': '최근 오류',
         'collected_at': '주문수집', 'dispatched_at': '출고지시', 'shipped_at': '배송중',
         'delivered_at': '배송완료'})
     return df[[c for c in DETAIL_COLS if c in df.columns]]
