@@ -107,6 +107,10 @@ def main(argv=None) -> int:
     ap.add_argument('--force', action='store_true')
     a = ap.parse_args(argv)
 
+    from qoo10 import api_client as qapi
+    if not qapi.is_reissued_key():
+        print('큐텐 API 가 재발급 키(새 API ID)가 아님 — 운영 대기, 건너뜀')
+        return 0
     if not a.dry_run and not a.force and already_sent():
         print('오늘 이미 발송됨 — 건너뜀')
         return 0

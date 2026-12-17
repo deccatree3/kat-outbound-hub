@@ -242,6 +242,13 @@ def load_credentials() -> Dict[str, str]:
     return creds
 
 
+def is_reissued_key(api_key: Optional[str] = None) -> bool:
+    """재발급된 새 큐텐 API ID 인지. 큐텐 공지: 기존 인증키(Certification Key)는 100자 이상 → 사용 불가,
+    새 API ID 는 그보다 짧다(Bh…로 시작). 통합 채널·신규 cron 은 새 키일 때만 운영한다."""
+    key = api_key if api_key is not None else (load_credentials().get('api_key') or '')
+    return bool(key) and len(key.strip()) < 100
+
+
 def has_credentials() -> bool:
     c = load_credentials()
     return all((c['api_key'], c['user_id'], c['password']))
