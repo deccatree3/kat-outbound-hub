@@ -11,9 +11,13 @@ STAT_COLS = [L.COLLECTED, L.HOLD, L.DISPATCHED, L.SHIPPING, L.DELIVERED, L.CANCE
 ALL_STATUS = STAT_COLS
 
 
+DETAIL_COLS = ['주문번호', '장바구니', '출고처', '상태', '주문수집', '출고지시', '배송중', '배송완료',
+               '상품명', '옵션', '수량', '택배사', '분류', 'K번호', '송장', '최근 오류']
+
+
 def to_frame(rows):
     if not rows:
-        return pd.DataFrame()
+        return pd.DataFrame(columns=DETAIL_COLS)
     df = pd.DataFrame(rows)
     df['출고처'] = df['route'].map(ROUTE_LABEL).fillna(df['route'])
     df['상태'] = df['status'].map(L.STATUS_LABEL).fillna(df['status'])
@@ -24,9 +28,7 @@ def to_frame(rows):
         'kse_k_no': 'K번호', 'waybill': '송장', 'last_error': '최근 오류',
         'collected_at': '주문수집', 'dispatched_at': '출고지시', 'shipped_at': '배송중',
         'delivered_at': '배송완료'})
-    keep = ['주문번호', '장바구니', '출고처', '상태', '주문수집', '출고지시', '배송중', '배송완료',
-            '상품명', '옵션', '수량', '택배사', '분류', 'K번호', '송장', '최근 오류']
-    return df[[c for c in keep if c in df.columns]]
+    return df[[c for c in DETAIL_COLS if c in df.columns]]
 
 
 def _collect_bar():
@@ -55,17 +57,17 @@ def _collect_bar():
 
 
 def _stats_table(days: int):
+    cols = ['수집날짜', '출고처', '수집', '출고지시', '배송중', '배송완료', '취소']
     rows = L.stats_by_day(days)
-    if not rows:
-        st.info("수집된 주문이 없습니다. 위 '주문수집'을 눌러 주세요.")
-        return
-    df = pd.DataFrame(rows)
-    df['route'] = df['route'].map(ROUTE_LABEL).fillna(df['route'])
-    df = df.rename(columns={'route': '출고처', 'collected_date': '수집날짜', 'collected': '수집',
-                            'dispatched': '출고지시', 'shipping': '배송중', 'delivered': '배송완료',
-                            'cancelled': '취소'})
-    st.dataframe(df[['수집날짜', '출고처', '수집', '출고지시', '배송중', '배송완료', '취소']],
-                 hide_index=True, width="stretch")
+    if rows:
+        df = pd.DataFrame(rows)
+        df['route'] = df['route'].map(ROUTE_LABEL).fillna(df['route'])
+        df = df.rename(columns={'route': '출고처', 'collected_date': '수집날짜', 'collected': '수집',
+                                'dispatched': '출고지시', 'shipping': '배송중', 'delivered': '배송완료',
+                                'cancelled': '취소'})[cols]
+    else:
+        df = pd.DataFrame(columns=cols)
+    st.dataframe(df, hide_index=True, width="stretch")
     st.caption("누적 기준 — 수집: 그날 수집한 전체 · 출고지시/배송중/배송완료: 그 단계까지 간 건수")
 
 
@@ -108,11 +110,8 @@ def render():
     rows = L.list_orders(route={'국내': 'KR', '일본': 'JP'}.get(route), statuses=statuses or None,
                          days=days, limit=3000)
     df = to_frame(rows)
-    if df.empty:
-        st.caption("조건에 맞는 주문이 없습니다.")
-    else:
-        st.dataframe(df, hide_index=True, width="stretch")
-        st.caption(f"{len(df)}건")
+    st.dataframe(df, hide_index=True, width="stretch")
+    st.caption(f"{len(df)}건")
 
     _hold_section()
 
