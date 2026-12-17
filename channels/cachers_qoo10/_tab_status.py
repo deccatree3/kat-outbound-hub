@@ -11,8 +11,9 @@ STAT_COLS = [L.COLLECTED, L.HOLD, L.DISPATCHED, L.SHIPPING, L.DELIVERED, L.CANCE
 ALL_STATUS = STAT_COLS
 
 
-DETAIL_COLS = ['주문번호', '장바구니', '출고처', '상태', '주문수집', '출고지시', '배송중', '배송완료',
-               '상품명', '옵션', '수량', '택배사', '분류', '송장번호', '최근 오류']
+DETAIL_COLS = ['주문수집일', '주문일', '주문번호', '장바구니', '출고처', '상태', '출고지시', '배송중',
+               '배송완료', '상품명', '옵션', '수량', '택배사', '분류', '송장번호', '최근 오류']
+_TS_COLS = ('주문수집일', '주문일', '출고지시', '배송중', '배송완료')
 
 
 def to_frame(rows):
@@ -27,9 +28,12 @@ def to_frame(rows):
     df = df.rename(columns={
         'order_no': '주문번호', 'pack_no': '장바구니', 'carrier': '택배사',
         'product_name': '상품명', 'product_option': '옵션', 'qty': '수량',
-        'last_error': '최근 오류',
-        'collected_at': '주문수집', 'dispatched_at': '출고지시', 'shipped_at': '배송중',
+        'last_error': '최근 오류', 'order_date': '주문일',
+        'collected_at': '주문수집일', 'dispatched_at': '출고지시', 'shipped_at': '배송중',
         'delivered_at': '배송완료'})
+    for c in _TS_COLS:
+        if c in df.columns:
+            df[c] = pd.to_datetime(df[c], errors='coerce').dt.strftime('%Y-%m-%d %H:%M').fillna('')
     return df[[c for c in DETAIL_COLS if c in df.columns]]
 
 

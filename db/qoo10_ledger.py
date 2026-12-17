@@ -83,6 +83,7 @@ CREATE TABLE IF NOT EXISTS {table} (
     last_error        TEXT,
     error_count       INT NOT NULL DEFAULT 0,
     raw_json          JSONB,
+    order_date        TIMESTAMP,
     collected_at      TIMESTAMP DEFAULT (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Seoul'),
     dispatched_at     TIMESTAMP,
     shipped_at        TIMESTAMP,
@@ -91,6 +92,7 @@ CREATE TABLE IF NOT EXISTS {table} (
     updated_at        TIMESTAMP DEFAULT (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Seoul')
 );
 ALTER TABLE {table} ADD COLUMN IF NOT EXISTS region TEXT;
+ALTER TABLE {table} ADD COLUMN IF NOT EXISTS order_date TIMESTAMP;
 CREATE INDEX IF NOT EXISTS idx_{table}_status ON {table} (status, route);
 CREATE INDEX IF NOT EXISTS idx_{table}_pack ON {table} (pack_no);
 CREATE INDEX IF NOT EXISTS idx_{table}_collected ON {table} (collected_at DESC)
@@ -118,6 +120,18 @@ def ensure_schema() -> bool:
         return False
 
 
+def _parse_dt(v):
+    """QSM 주문일 '2026-12-17 04:36:24' → datetime (실패 시 None)."""
+    import datetime as _dt
+    s = str(v or '').strip()
+    for fmt in ('%Y-%m-%d %H:%M:%S', '%Y-%m-%d %H:%M', '%Y/%m/%d %H:%M:%S', '%Y-%m-%d'):
+        try:
+            return _dt.datetime.strptime(s[:19], fmt)
+        except ValueError:
+            continue
+    return None
+
+
 def upsert_collected(items: Iterable[dict]) -> Dict[str, int]:
     """분류 결과(channels.cachers_qoo10.classify.Classified 또는 그 to_dict) 저장.
 
@@ -131,9 +145,10 @@ def upsert_collected(items: Iterable[dict]) -> Dict[str, int]:
     res = {'new': 0, 'refreshed': 0, 'kept': 0}
     sql = f"""
         INSERT INTO {TABLE} (order_no, pack_no, route, carrier, class_flag, product_name,
-                             product_option, qty, status, raw_json, last_action)
-        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb,'collect')
+                             product_option, qty, status, raw_json, order_date, last_action)
+        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb,%s,'collect')
         ON CONFLICT (order_no) DO UPDATE SET
+            order_date = COALESCE(EXCLUDED.order_date, {TABLE}.order_date),
             pack_no = EXCLUDED.pack_no, route = EXCLUDED.route, carrier = EXCLUDED.carrier,
             class_flag = EXCLUDED.class_flag, product_name = EXCLUDED.product_name,
             product_option = EXCLUDED.product_option, qty = EXCLUDED.qty,
@@ -162,6 +177,7 @@ def upsert_collected(items: Iterable[dict]) -> Dict[str, int]:
                     order_no, d.get('pack_no'), d.get('route'), d.get('carrier'),
                     d.get('flag'), d.get('product_name'), d.get('option'), qty, status,
                     json.dumps(raw, ensure_ascii=False, default=str),
+                    _parse_dt(raw.get('orderDate') or raw.get('주문일')),
                 ))
                 r = cur.fetchone()
                 if r is None:
@@ -232,7 +248,7 @@ def record_error(order_no: str, action: str, message: str) -> None:
 _COLS = ['order_no', 'pack_no', 'route', 'carrier', 'class_flag', 'product_name',
          'product_option', 'qty', 'status', 'kse_k_no', 'local_tracking_no', 'region', 'waybill',
          'shipping_corp', 'qsm_stat', 'brief_id', 'batch_ref', 'note', 'last_action',
-         'last_error', 'error_count', 'collected_at', 'dispatched_at', 'shipped_at',
+         'last_error', 'error_count', 'order_date', 'collected_at', 'dispatched_at', 'shipped_at',
          'delivered_at', 'cancelled_at', 'updated_at']
 
 
