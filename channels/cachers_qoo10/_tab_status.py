@@ -33,7 +33,7 @@ def to_frame(rows):
 
 def _collect_bar():
     from qoo10 import api_client as qapi
-    c2, c3 = st.columns([2, 3])
+    c2, _ = st.columns([2, 3])
     if c2.button("🔄 주문수집 (QSM)", type="primary", width="stretch", key="q10u_col_fetch",
                  disabled=not qapi.has_credentials(),
                  help="QSM 의 신규주문·배송준비 주문을 전부 가져와 국내/일본 판정 후 바로 저장합니다."):
@@ -43,10 +43,7 @@ def _collect_bar():
                 st.session_state['q10u_col_result'] = collect_and_save()
             except Exception as ex:
                 st.session_state['q10u_col_result'] = {'error': str(ex)}
-    last = L.last_collected_at()
-    c3.caption(f"마지막 수집: {last.strftime('%Y-%m-%d %H:%M') if last else '없음'}  \n"
-               "QSM 신규주문 전체를 가져옵니다. 자동 수집(cron)도 같은 방식으로 저장됩니다.")
-    res = st.session_state.get('q10u_col_result')
+    res =st.session_state.get('q10u_col_result')
     if res:
         if 'error' in res:
             st.error(f"수집 실패: {res['error']}")
