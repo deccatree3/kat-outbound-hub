@@ -15,8 +15,9 @@ LOOKBACK_DAYS = 60    # QSM API 는 조회기간 필수 → 미처리 신규주�
 CHUNK_DAYS = 30       # 기간 제한 대비 분할 조회
 
 
-def fetch_qsm_orders(days: int = LOOKBACK_DAYS) -> List[dict]:
-    """QSM 의 신규주문·배송준비 주문 전부(최근 days 일, 30일 단위 분할). 주문번호 중복 제거."""
+def fetch_qsm_orders(days: int = LOOKBACK_DAYS, stats=STATS) -> List[dict]:
+    """QSM 의 신규주문·배송준비 주문 전부(최근 days 일, 30일 단위 분할). 주문번호 중복 제거.
+    stats: 조회할 QSM 배송상태 (기본 2·3, 신규주문만이면 ('2',))."""
     from qoo10 import api_client as qapi
     from utils.timezone import kst_today
     end = kst_today() + datetime.timedelta(days=1)
@@ -26,7 +27,7 @@ def fetch_qsm_orders(days: int = LOOKBACK_DAYS) -> List[dict]:
     cur = start
     while cur < end:
         nxt = min(cur + datetime.timedelta(days=CHUNK_DAYS), end)
-        for stat in STATS:
+        for stat in stats:
             for o in qapi.fetch_orders(sak, cur.strftime('%Y%m%d'), nxt.strftime('%Y%m%d'), stat):
                 k = str(o.get('orderNo'))
                 if k not in seen:
