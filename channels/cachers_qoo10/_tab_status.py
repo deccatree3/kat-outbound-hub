@@ -64,7 +64,7 @@ def _stats_table(days: int):
     df = df.rename(columns={'route': '출고처', 'collected_date': '수집날짜', 'collected': '수집',
                             'dispatched': '출고지시', 'shipping': '배송중', 'delivered': '배송완료',
                             'cancelled': '취소'})
-    st.dataframe(df[['출고처', '수집날짜', '수집', '출고지시', '배송중', '배송완료', '취소']],
+    st.dataframe(df[['수집날짜', '출고처', '수집', '출고지시', '배송중', '배송완료', '취소']],
                  hide_index=True, width="stretch")
     st.caption("누적 기준 — 수집: 그날 수집한 전체 · 출고지시/배송중/배송완료: 그 단계까지 간 건수")
 
@@ -101,7 +101,7 @@ def render():
     days = int(f3.number_input("최근 N일 수집분", min_value=1, max_value=365, value=30,
                                key="q10u_st_days"))
 
-    st.markdown("##### 출고처·수집날짜별 현황")
+    st.markdown("##### 수집날짜·출고처별 현황")
     _stats_table(days)
 
     st.markdown("##### 세부 주문내역 (주문번호 단위)")
