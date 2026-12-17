@@ -65,7 +65,6 @@ def _stats_table(days: int):
     else:
         df = pd.DataFrame(columns=cols)
     st.dataframe(df, hide_index=True, width="stretch")
-    st.caption("누적 기준 — 수집: 그날 수집한 전체 · 출고지시/배송중/배송완료: 그 단계까지 간 건수")
 
 
 def _hold_section():
