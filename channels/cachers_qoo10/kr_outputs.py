@@ -74,7 +74,7 @@ def kse_rows_from_ledger(rows: List[dict]) -> List[dict]:
 
 
 def labels_from_ledger(rows: List[dict], date: datetime.date, lane: str = '',
-                       shipper: str = '캐처스') -> List[dict]:
+                       shipper: str = 'KATCHERS') -> List[dict]:
     """K번호가 있는 행만, 장바구니 1개 = 라벨 1장."""
     from outputs.kse_label.shipment_label import region_code
     labels = []

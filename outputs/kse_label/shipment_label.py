@@ -12,7 +12,7 @@ KSE OMS 가 주는 쉽먼트 라벨(예: 261202_1차_KSE쉽먼트라벨.pdf, mPD
 
 label dict 키:
   order_no, pack_no, box_seq('1/1'), date('2026-12-02'), lane('L3'), k_no('K...'),
-  items=[{'name','option','qty'}], shipper('캐처스'), region('E')
+  items=[{'name','option','qty'}], shipper('KATCHERS' — 규격상 영문/일본어), region('E')
 """
 import io
 import os
@@ -28,7 +28,12 @@ CORNER_IMG = os.path.join(_HERE, 'assets', 'kse_corner.png')
 
 W, H = 425.2, 283.46            # 150mm x 100mm (pt)
 CORNER = (339.5, 235.5, 414.5, 273.0)   # x0, y0, x1, y1 (top-left 기준)
-BARCODE = (141.7, 34.0, 381.0, 76.5)
+MM = 72 / 25.4
+# KSE 자체 팩킹라벨 규격(help.kseoms.com/self_packing_label): 바코드 폭 60~80mm, 높이 10~20mm,
+# 좌우 여백 5mm 이상, 번호와 3mm 이상. → 바 폭 70mm·높이 12mm(상품명 줄과 안 겹치게), 여백은 바 바깥에 확보.
+BAR_W_MM, BAR_H_MM = 70.0, 12.0
+_BC_CX = (141.7 + 381.0) / 2
+BARCODE = (_BC_CX - BAR_W_MM * MM / 2, 34.0 + 8.5, _BC_CX + BAR_W_MM * MM / 2, 34.0 + 8.5 + BAR_H_MM * MM)
 ITEM_BLOCK_H = 28.4             # 품목 1건(상품명+옵션 2줄) 높이
 TEXT_MAX_W = 374.9 - 19.8       # 상품명 줄 최대 폭
 
@@ -118,9 +123,9 @@ def build_shipment_label_pdf(labels: List[dict], font_path: Optional[str] = None
         txt((bx0 + bx1) / 2, 34.2, 10, 'Helvetica-Bold', k_no, center=True)
         if k_no:
             probe = code128.Code128(k_no, barHeight=by1 - by0, barWidth=1.0, humanReadable=False,
-                                    quiet=True, lquiet=2, rquiet=2)
+                                    quiet=False)
             code128.Code128(k_no, barHeight=by1 - by0, barWidth=(bx1 - bx0) / probe.width,
-                            humanReadable=False, quiet=True, lquiet=2, rquiet=2
+                            humanReadable=False, quiet=False
                             ).drawOn(c, bx0, ry(by1))
 
         for i, it in enumerate(items):
@@ -133,7 +138,7 @@ def build_shipment_label_pdf(labels: List[dict], font_path: Optional[str] = None
             c.setLineWidth(0.8)
             c.line(17.0, ry(107.7 + off), 385.5, ry(107.7 + off))
 
-        txt(17.0, 263.2, 9, cjk, str(lb.get('shipper', '캐처스')), stroke=bs)
+        txt(17.0, 263.2, 9, cjk, str(lb.get('shipper') or 'KATCHERS'), stroke=bs)
         txt(212.6, 274.8, 9, 'Helvetica', box_seq)
         txt(323.7, 268.8, 11, 'Helvetica', str(lb.get('region', '')))
         c.setLineWidth(0.8)
