@@ -96,17 +96,19 @@ def render():
     _collect_bar()
     st.divider()
 
+    h1, h2 = st.columns([4, 1])
+    h1.markdown("##### 일별 현황")
+    stat_days = int(h2.number_input("기간 (최근 N일)", min_value=1, max_value=365, value=30,
+                                    key="q10u_stat_days"))
+    _stats_table(stat_days)
+
+    st.markdown("##### 세부 주문내역 (주문번호 단위)")
     f1, f2, f3 = st.columns([1, 3, 1])
     route = f1.selectbox("출고처", ['전체', '국내', '일본'], key="q10u_st_route")
     statuses = f2.multiselect("상태", ALL_STATUS, default=ALL_STATUS,
                               format_func=lambda s: L.STATUS_LABEL[s], key="q10u_st_status")
-    days = int(f3.number_input("최근 N일 수집분", min_value=1, max_value=365, value=30,
+    days = int(f3.number_input("기간 (최근 N일)", min_value=1, max_value=365, value=30,
                                key="q10u_st_days"))
-
-    st.markdown("##### 일별 현황")
-    _stats_table(days)
-
-    st.markdown("##### 세부 주문내역 (주문번호 단위)")
     rows = L.list_orders(route={'국내': 'KR', '일본': 'JP'}.get(route), statuses=statuses or None,
                          days=days, limit=3000)
     df = to_frame(rows)
