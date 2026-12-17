@@ -101,7 +101,7 @@ def render():
     days = int(f3.number_input("최근 N일 수집분", min_value=1, max_value=365, value=30,
                                key="q10u_st_days"))
 
-    st.markdown("##### 수집날짜·출고처별 현황")
+    st.markdown("##### 일별 현황")
     _stats_table(days)
 
     st.markdown("##### 세부 주문내역 (주문번호 단위)")
