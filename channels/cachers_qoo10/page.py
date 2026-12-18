@@ -70,15 +70,10 @@ def _render_qoo10_sidebar():
     db_key = db.get('api_key') or ''
     db_uid, db_pw = db.get('user_id') or '', db.get('password') or ''
     eff_key = qapi.load_credentials().get('api_key') or ''
-    if not db_key:
-        state = '❌ 미등록'
-    elif qapi.is_reissued_key(db_key):
-        state = '✅ 등록됨 (새 API ID)'
-    else:
-        state = '⚠️ 등록됨 (구형 인증키 · 폐기 예정)'
-    with st.sidebar.expander("🔑 Qoo10 API-Key", expanded=not qapi.is_reissued_key(db_key)):
+    state = '✅ 등록됨' if db_key else '❌ 미등록'
+    with st.sidebar.expander("🔑 Qoo10 API-Key", expanded=not (db_key and db_uid and db_pw)):
         key = st.text_input(f"API-Key  {state}", type="password", key="q10u_qoo10_key",
-                            value=db_key, placeholder="QSM 발급 API ID (Bh…)")
+                            value=db_key, placeholder="QSM 발급 API-Key")
         uid = st.text_input(f"QSM ID  {'✅ 등록됨' if db_uid else '❌ 미등록'}", key="q10u_qoo10_uid",
                             value=db_uid, placeholder="QSM 로그인 아이디")
         pw = st.text_input(f"QSM 비밀번호  {'✅ 등록됨' if db_pw else '❌ 미등록'}", type="password",
@@ -99,8 +94,7 @@ def _render_qoo10_sidebar():
                 if not ok:
                     st.error(f"API-Key 로 QSM 조회 실패 — 저장하지 않았습니다 ({msg})")
                 elif qapi.save_credentials_to_db(api_key=new, user_id=new_uid or None, password=new_pw or None):
-                    st.success("저장 완료" + ((" (새 API ID)" if qapi.is_reissued_key(new) else " (구형 형식 키)")
-                                            if new != db_key else ""))
+                    st.success("저장 완료")
                     st.rerun()
                 else:
                     st.error("저장 실패 (DB 연결 확인)")
