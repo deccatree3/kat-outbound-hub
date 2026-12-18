@@ -161,7 +161,7 @@ def _redownload():
            for b in batches}
     with tool_row():
         tag = st.selectbox("출고지시", list(lab) or ['없음'], format_func=lambda t: lab.get(t, t),
-                           key="q10u_rd_tag", label_visibility="collapsed", width=320, disabled=not batches)
+                           key="q10u_rd_tag", label_visibility="collapsed", width=320)
         go = st.button("다시 받기", key="q10u_rd_go", disabled=not batches)
     if go:
         with st.spinner("파일 다시 만드는 중..."):
