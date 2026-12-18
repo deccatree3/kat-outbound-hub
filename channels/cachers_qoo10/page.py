@@ -18,16 +18,16 @@ def _render_kse_kr_sidebar():
     c = kse.load_credentials()
     live_ok, test_ok = bool(c.get('api_key')), bool(c.get('test_api_key'))
     with st.sidebar.expander("🔑 KSE 국내 API-Key", expanded=not (live_ok and test_ok)):
-        st.caption("사용 중: " + ("🧪 테스트서버" if c.get('use_test', True) else "🚚 실서버(실제 접수)"))
         key = st.text_input(f"실서버 API-Key  {'✅ 등록됨' if live_ok else '❌ 미등록'}", type="password", key="q10u_ksekr_key",
                             value=c.get('api_key') or '',
                             placeholder="kseoms.com 발급 키")
         tkey = st.text_input(f"테스트서버 API-Key  {'✅ 등록됨' if test_ok else '❌ 미등록'}", type="password", key="q10u_ksekr_tkey",
                              value=c.get('test_api_key') or '',
                              placeholder="test.kseoms.com 발급 키")
-        test = st.checkbox("테스트서버 사용 (test.kseoms.com)", value=c.get('use_test', True),
-                           key="q10u_ksekr_test",
-                           help="켜면 테스트서버 키로 연습 접수, 끄면 실서버 키로 실제 배송접수됩니다.")
+        srv = st.radio("서버 선택", ["실서버", "테스트서버"], horizontal=True,
+                       index=1 if c.get('use_test', True) else 0, key="q10u_ksekr_srv",
+                       help="실서버=실제 배송접수(kseoms.com) / 테스트서버=연습 접수(test.kseoms.com)")
+        test = srv == "테스트서버"
         if st.button("저장", key="q10u_ksekr_save", width="stretch"):
             if kse.save_credentials_to_db(api_key=key or None, test_api_key=tkey or None, use_test=test):
                 st.success("저장됨")
