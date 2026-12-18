@@ -62,15 +62,61 @@ def ensure_schema() -> bool:
         return False
 
 
+# 큐텐 상품은 국내(KSE)·일본 중 한 채널만 활성이어야 한다(둘 다 활성 = 출고처 판단 불가).
+QOO10_PAIR = {'qoo10_japan': 'cachers_qoo10_kr', 'cachers_qoo10_kr': 'qoo10_japan'}
+CHANNEL_LABEL = {'qoo10_japan': '큐텐-일본', 'cachers_qoo10_kr': '큐텐-국내'}
+LAST_ERROR = ''   # 마지막 저장 거부 사유(화면 표시용)
+
+
+def _row_active(channel: str, product_name: str, product_option: str) -> Optional[bool]:
+    """매핑 행의 활성 여부. 행이 없으면 None. 조회 실패 시 예외."""
+    conn = pg.connect(autocommit=True)
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""SELECT is_active FROM channel_product_mapping
+                           WHERE channel=%s AND product_name=%s AND product_option=%s""",
+                        (channel, product_name, product_option or ''))
+            r = cur.fetchone()
+        return None if r is None else bool(r[0])
+    finally:
+        conn.close()
+
+
+def active_conflict(channel: str, product_name: str, product_option: str) -> Optional[str]:
+    """이 상품을 channel 에서 활성으로 만들면 큐텐 국내·일본 양쪽 활성이 되는지.
+    그렇다면 거부 사유 문자열, 아니면 None."""
+    other = QOO10_PAIR.get(channel)
+    if not other:
+        return None
+    if _row_active(other, product_name, product_option):
+        return (f"이미 {CHANNEL_LABEL[other]} 에서 활성인 상품입니다 — 국내·일본 둘 다 활성으로 둘 수 없습니다. "
+                f"{CHANNEL_LABEL[other]} 쪽을 먼저 비활성으로 바꾸세요.")
+    return None
+
+
 def upsert(channel: str, product_name: str, product_option: str,
            skus: List[Tuple[str, str, int]],
            note: Optional[str] = None,
            is_active: Optional[bool] = None) -> bool:
     """매핑 upsert. skus = [(sku_code, sku_name, qty), ...].
     is_active=None 이면 신규는 TRUE 로, 기존은 그대로 유지.
+    큐텐 국내·일본 양쪽 활성이 되는 저장은 거부(False, 사유는 LAST_ERROR).
     """
+    global LAST_ERROR
+    LAST_ERROR = ''
     ensure_schema()
     if not channel or not product_name:
+        return False
+    try:
+        cur_active = _row_active(channel, product_name, product_option)
+        will_active = bool(is_active) if is_active is not None else (cur_active is None or cur_active)
+        if will_active:
+            why = active_conflict(channel, product_name, product_option)
+            if why:
+                LAST_ERROR = why
+                return False
+    except Exception as ex:
+        LAST_ERROR = f'DB 조회 실패: {ex}'
         return False
     item_codes = ','.join(s[1] for s in skus)
     sku_codes = ','.join(s[0] for s in skus)
@@ -117,9 +163,16 @@ def upsert(channel: str, product_name: str, product_option: str,
 
 def set_active(channel: str, product_name: str, product_option: str,
                is_active: bool) -> bool:
-    """매핑 활성/비활성 토글만."""
+    """매핑 활성/비활성 토글만. 큐텐 국내·일본 양쪽 활성이 되면 거부(False, LAST_ERROR)."""
+    global LAST_ERROR
+    LAST_ERROR = ''
     ensure_schema()
     try:
+        if is_active:
+            why = active_conflict(channel, product_name, product_option)
+            if why:
+                LAST_ERROR = why
+                return False
         conn = pg.connect()
         with conn.cursor() as cur:
             cur.execute("""

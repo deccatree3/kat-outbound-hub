@@ -38,6 +38,12 @@ def _collect_payload(edited: pd.DataFrame) -> list[tuple[str, str, int]]:
     return out
 
 
+def _default_active_channel(q: dict) -> str:
+    """택배사 기준 기본 활성 채널: KSE=국내, 그 외(佐川急便 등)=일본."""
+    c = str(q.get('택배사') or q.get('DeliveryCompany') or '').strip().upper()
+    return _qgen.CHANNEL_CACHERS_QOO10_KR if c == 'KSE' else _qgen.CHANNEL_QOO10_JAPAN
+
+
 def render_unknown_inline_mapping(unknown_orders: list) -> None:
     """미매핑 신규 상품(상품명,옵션) 단위로 **채널별 독립** SKU 구성 + 활성여부
     입력 → 일본·국내 양쪽 채널에 동시 등록.
@@ -65,6 +71,7 @@ def render_unknown_inline_mapping(unknown_orders: list) -> None:
 
     for qname, qoption in items:
         sig = abs(hash((qname, qoption)))
+        default_ch = _default_active_channel(seen[(qname, qoption)])
         with st.container(border=True):
             st.markdown(f"**{qname}**")
             st.caption(f"옵션: `{qoption or '(없음)'}`")
@@ -77,7 +84,7 @@ def render_unknown_inline_mapping(unknown_orders: list) -> None:
                     st.markdown(f"**{label}**")
                     actives[ch] = st.checkbox(
                         "활성(이 채널로 출고)",
-                        value=default_active,
+                        value=(ch == default_ch),
                         key=f"q1map_act_{ch}_{sig}",
                     )
                     editors[ch] = st.data_editor(
@@ -112,9 +119,12 @@ def render_unknown_inline_mapping(unknown_orders: list) -> None:
                         f"SKU 구성 누락: {', '.join(missing)} — "
                         "양쪽 채널 모두 1개 이상 SKU 코드 필요(둘 다 매핑되어야 함)."
                     )
+                elif all(actives.values()):
+                    st.error("국내·일본 둘 다 활성으로 둘 수 없습니다 — 실제 출고할 채널 하나만 활성으로 체크하세요.")
                 else:
                     ok = True
-                    for _lbl, ch, _d in _CHANNELS:
+                    # 비활성 채널 먼저 저장(활성 채널 이동 시 '양쪽 활성' 거부 방지)
+                    for _lbl, ch, _d in sorted(_CHANNELS, key=lambda c: bool(actives[c[1]])):
                         if not _m.upsert(ch, qname, qoption, payloads[ch],
                                          is_active=bool(actives[ch])):
                             ok = False
@@ -127,4 +137,4 @@ def render_unknown_inline_mapping(unknown_orders: list) -> None:
                         )
                         st.rerun()
                     else:
-                        st.error("등록 실패 (DB 연결 / 한쪽 채널 실패).")
+                        st.error(f"등록 실패 — {_m.LAST_ERROR or 'DB 연결 / 한쪽 채널 실패'}")

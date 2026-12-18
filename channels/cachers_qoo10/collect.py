@@ -104,6 +104,23 @@ def already_collected(order_nos: List[str]) -> Dict[str, str]:
             for r in L.list_orders(order_nos=order_nos, limit=len(order_nos) + 10)}
 
 
+CARRIER_CHOICES = ('KSE', '佐川急便')   # QSM DeliveryCompany 실제 값(15개월 2,069건 실조회: 이 두 값뿐)
+
+
+def apply_carrier_override(rows: List[dict]) -> List[dict]:
+    """QSM 택배사가 빈 주문에 운영자가 고른 택배사(ledger carrier_override)를 채운 사본 목록."""
+    from db import qoo10_ledger as L
+    empty = [str(o.get('orderNo')) for o in rows if not str(o.get('DeliveryCompany') or '').strip()]
+    if not empty:
+        return rows
+    ov = {r['order_no']: r.get('carrier_override') for r in L.list_orders(order_nos=empty, limit=len(empty) + 10)
+          if r.get('carrier_override')}
+    if not ov:
+        return rows
+    return [dict(o, DeliveryCompany=ov[str(o.get('orderNo'))]) if str(o.get('orderNo')) in ov else o
+            for o in rows]
+
+
 def classify_and_save(rows: List[dict], jp_map=None, kr_map=None) -> Dict:
     """새 주문만 저장(수집). 이미 수집된 주문은 제외하되, 보류 건은 분류만 다시 확인(매핑 고쳐졌으면 해제).
     반환 집계(total/by_route/by_flag)는 새로 수집한 주문 기준."""
@@ -114,6 +131,7 @@ def classify_and_save(rows: List[dict], jp_map=None, kr_map=None) -> Dict:
     if kr_map is None:
         kr_map = m.load_for_channel(CHANNEL_KR, active_only=True)
     # 보류 주문은 QSM 배송준비로 안 바꾸므로 신규주문으로 남아 매번 여기서 다시 판정된다(매핑되면 자동 해제).
+    rows = apply_carrier_override(rows)
     items = C.classify_orders(rows, jp_map, kr_map)
     prev = already_collected([it.order_no for it in items])
     new_items = [it for it in items if it.order_no not in prev]

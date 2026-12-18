@@ -166,7 +166,8 @@ def upsert_both_channels(active_channel: str,
     if active_channel not in QOO10_CHANNELS:
         raise ValueError(f"active_channel 은 {QOO10_CHANNELS} 중 하나여야 함: {active_channel!r}")
     ok = True
-    for ch in QOO10_CHANNELS:
+    # 비활성 쪽 먼저 저장 — 활성 채널을 옮길 때 '양쪽 활성' 거부에 걸리지 않게
+    for ch in sorted(QOO10_CHANNELS, key=lambda c: c == active_channel):
         if not _m.upsert(ch, qoo10_name, qoo10_option, skus,
                          is_active=(ch == active_channel)):
             ok = False

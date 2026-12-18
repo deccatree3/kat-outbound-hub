@@ -155,6 +155,7 @@ def _collect_dispatch():
         if (res.get('jp') or {}).get('file'):
             items.append(res['jp']['file'])
         _auto_download(items, 'cd')
+    _hold_tools()
 
 
 @st.fragment
@@ -201,22 +202,74 @@ def _stats_table(days: int):
     st.dataframe(df, hide_index=True, width="stretch")
 
 
-def _hold_section():
-    held = L.list_orders(statuses=[L.HOLD], include_raw=True, limit=2000)
+_CH = {'KR': 'cachers_qoo10_kr', 'JP': 'qoo10_japan'}
+
+
+def _hold_tools():
+    """보류 해결 툴 — 주문수집/출고지시 버튼 바로 아래.
+    보류 주문을 지금 매핑·택배사 선택으로 다시 판정해, 사유별로 바로 고칠 수 있는 입력을 띄운다."""
+    from channels.cachers_qoo10 import classify as C
+    from channels.cachers_qoo10.collect import CARRIER_CHOICES, apply_carrier_override
+    from db import mapping as M
+    from qoo10 import api_client as qapi
+    held = [r for r in L.list_orders(statuses=[L.HOLD], include_raw=True, limit=2000)
+            if isinstance(r.get('raw_json'), dict)]
     if not held:
         return
-    section(f"⚠️ 보류 {len(held)}건")
-    need_map = [r for r in held if r.get('class_flag') == 'NEED_MAPPING' and r.get('raw_json')]
-    other = [r for r in held if r not in need_map]
-    if other:
-        st.error("택배사와 상품 매핑이 서로 다르거나(경로불일치) 양쪽에 매핑된(매핑충돌) 주문입니다. "
-                 "어드민 → 🔧 상품 매핑에서 정리 후 '주문수집 및 출고지시'를 다시 누르면 자동 해제·진행됩니다.")
-        st.dataframe(to_frame(other), hide_index=True, width="stretch")
-    if need_map:
-        st.caption("SKU 매핑이 없는 상품입니다. 등록 후 '주문수집 및 출고지시'를 다시 누르면 자동 해제·진행됩니다.")
-        from qoo10 import api_client as qapi
+    jp_map = M.load_for_channel(_CH['JP'], active_only=True)
+    kr_map = M.load_for_channel(_CH['KR'], active_only=True)
+    raws = apply_carrier_override([r['raw_json'] for r in held])
+    now = {it.order_no: it for it in C.classify_orders(raws, jp_map, kr_map)}
+    todo = [now[r['order_no']] for r in held if r['order_no'] in now and not now[r['order_no']].auto_ok]
+    n_done = len(held) - len(todo)
+    st.markdown(f"**⚠️ 보류 {len(held)}건** — 아래에서 해결한 뒤 '주문수집 및 출고지시'를 다시 누르세요")
+    if n_done:
+        st.success(f"해결됨 {n_done}건" + (" — 남은 보류가 없으니 다시 누르면 진행됩니다" if not todo else ""))
+    by = {}
+    for it in todo:
+        by.setdefault(it.flag, []).append(it)
+
+    # 1) 택배사 없음 → 택배사 선택 (선택값으로 다시 판정)
+    for it in by.get(C.NO_CARRIER, []):
+        with st.container(border=True):
+            st.markdown(f"**택배사 없음** · 주문 {it.order_no} · {it.product_name} / {it.option or '(옵션 없음)'}")
+            with tool_row():
+                v = st.selectbox("택배사", CARRIER_CHOICES, key=f"q10u_hold_car_{it.order_no}",
+                                 format_func=lambda c: f"{c} ({'국내' if c == 'KSE' else '일본'})",
+                                 label_visibility="collapsed", width=220)
+                if st.button("택배사 저장", key=f"q10u_hold_car_save_{it.order_no}"):
+                    L.set_fields([it.order_no], action='carrier_override', carrier_override=v)
+                    st.rerun()
+
+    # 2) 경로 불일치 / 매핑 충돌 → 택배사 기준 채널만 활성
+    fix = {}
+    for it in by.get(C.MISMATCH, []) + by.get(C.CONFLICT, []):
+        fix.setdefault((it.product_name, it.option, it.carrier_route), []).append(it)
+    need_sku = []
+    for (name, opt, route), its in fix.items():
+        target, other = _CH[route], _CH['JP' if route == 'KR' else 'KR']
+        target_row = M.load_for_channel(target, active_only=False).get((name, opt))
+        with st.container(border=True):
+            kind = '매핑 충돌(국내·일본 둘 다 활성)' if its[0].flag == C.CONFLICT else \
+                f"경로 불일치(택배사는 {ROUTE_LABEL[route]}, 매핑은 {ROUTE_LABEL['JP' if route == 'KR' else 'KR']} 활성)"
+            st.markdown(f"**{kind}** · {name} / {opt or '(옵션 없음)'} · 주문 {len(its)}건")
+            if target_row is None:
+                st.caption(f"{ROUTE_LABEL[route]} 매핑이 없습니다 — 아래 매핑 등록에서 SKU를 입력하세요.")
+                need_sku += its
+            elif st.button(f"택배사 기준 → {ROUTE_LABEL[route]}만 활성으로 전환",
+                           key=f"q10u_hold_fix_{abs(hash((name, opt, route)))}", type="primary"):
+                ok = M.set_active(other, name, opt, False) and M.set_active(target, name, opt, True)
+                if ok:
+                    from channels import _db_cache
+                    _db_cache.invalidate_all()
+                    st.rerun()
+                st.error(f"전환 실패 — {M.LAST_ERROR or 'DB 연결 확인'}")
+
+    # 3) 매핑 없음(+ 불일치인데 택배사 쪽 매핑이 없는 상품) → SKU 매핑 등록
+    need_sku += by.get(C.NEED_MAPPING, [])
+    if need_sku:
         from channels._qoo10_new_mapping import render_unknown_inline_mapping
-        render_unknown_inline_mapping([qapi.api_response_to_qsm_dict(r['raw_json']) for r in need_map])
+        render_unknown_inline_mapping([qapi.api_response_to_qsm_dict(it.row) for it in need_sku])
 
 
 def render():
@@ -284,11 +337,9 @@ def _dispatch_result(res):
 
 
 def render_reports():
-    """일별 현황 · 세부 주문내역 · 보류 · 정체 (출고 작업 아래)."""
+    """일별 현황 · 세부 주문내역 · 정체 (출고 작업 아래). 보류 해결 툴은 주문수집/출고지시 버튼 아래(_hold_tools)."""
     _daily_section()
     _detail_section()
-
-    _hold_section()
 
     stuck = L.stuck(days=2)
     if stuck:

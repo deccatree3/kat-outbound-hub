@@ -214,15 +214,20 @@ def render_page():
                     name = str(r['상품명'] or '').strip() or code
                     qty = int(r['수량'] or 1)
                     payload.append((code, name, qty))
-                # 키가 바뀐 수정이면 기존 행 삭제 후 신규 등록
-                if orig_key and (edit_ch, pn, po) != orig_key:
-                    _map.delete(*orig_key)
-                if _map.upsert(edit_ch, pn, po, payload, is_active=bool(edit_active)):
-                    _cache.invalidate_all()
-                    st.success("저장됨")
-                    st.rerun()
+                # 큐텐 국내·일본 양쪽 활성 금지 — 기존 행 삭제 전에 먼저 점검(삭제 후 거부로 매핑 유실 방지)
+                why = _map.active_conflict(edit_ch, pn, po) if edit_active else None
+                if why:
+                    st.error(why)
                 else:
-                    st.error("저장 실패 (DB 연결 확인)")
+                    # 키가 바뀐 수정이면 기존 행 삭제 후 신규 등록
+                    if orig_key and (edit_ch, pn, po) != orig_key:
+                        _map.delete(*orig_key)
+                    if _map.upsert(edit_ch, pn, po, payload, is_active=bool(edit_active)):
+                        _cache.invalidate_all()
+                        st.success("저장됨")
+                        st.rerun()
+                    else:
+                        st.error(f"저장 실패 — {_map.LAST_ERROR or 'DB 연결 확인'}")
 
     if do_delete and orig_key:
         if _map.delete(*orig_key):
