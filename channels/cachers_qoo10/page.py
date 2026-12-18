@@ -83,10 +83,6 @@ def _render_qoo10_sidebar():
                             value=db_uid, placeholder="QSM 로그인 아이디")
         pw = st.text_input(f"QSM 비밀번호  {'✅ 등록됨' if db_pw else '❌ 미등록'}", type="password",
                            key="q10u_qoo10_pw", value=db_pw, placeholder="QSM 로그인 비밀번호")
-        prev = qapi.load_prev_key()
-        if prev:
-            st.text_input("이전 API-Key (보관용 · 복사만)", type="password", value=prev, key="q10u_qoo10_prev",
-                          help="운영 키를 바꿀 때 자동 보관된 이전 키. 여기서 수정해도 저장되지 않습니다.")
         if eff_key and eff_key != db_key:
             src = '환경변수' if os.environ.get('QOO10_API_KEY') else 'Streamlit secrets'
             st.caption(f"⚠️ 현재 {src}의 키가 우선 적용 중 — 여기 저장한 값은 그쪽을 지워야 반영됩니다.")
