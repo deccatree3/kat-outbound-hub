@@ -19,9 +19,10 @@ def tool_row(align: str = "bottom"):
 
 
 def status_text(text: str, target=None):
-    """새로고침 옆 상태 글자 — 버튼과 같은 40px 줄 높이로 가운데 정렬(캡션과 같은 14px·흐림 0.6)."""
+    """새로고침 옆 상태 글자 — 버튼과 같은 40px 줄 높이로 가운데 정렬(캡션과 같은 14px·흐림 0.6).
+    아래 16px 여백 = Streamlit 마크다운 기본 -16px 여백 상쇄(안 하면 요소 높이 24px 로 잡혀 8px 내려감, 실측)."""
     (target or st).markdown(
-        f"<div style='height:40px;line-height:40px;font-size:14px;opacity:.6;white-space:nowrap;margin:0'>{text}</div>",
+        f"<div style='height:40px;line-height:40px;font-size:14px;opacity:.6;white-space:nowrap;margin:0 0 16px 0'>{text}</div>",
         unsafe_allow_html=True)
 
 
@@ -34,7 +35,7 @@ def refresh_button(key: str, help: str = "다시 조회", on_click=None) -> bool
 # 'Material Symbols Rounded' 16px 'refresh'). 같은 아이콘을 그대로 회전만 시킨다.
 SPIN_HTML = (
     "<style>@keyframes q10uspin{to{transform:rotate(360deg)}}</style>"
-    "<div style='width:16px;height:40px;display:flex;align-items:center;justify-content:center'>"
+    "<div style='width:16px;height:40px;margin-bottom:16px;display:flex;align-items:center;justify-content:center'>"
     "<span style=\"font-family:'Material Symbols Rounded';font-size:16px;line-height:16px;width:16px;height:16px;"
     "display:inline-block;color:rgb(47,45,43);animation:q10uspin 1s linear infinite;"
     "font-feature-settings:'liga';-webkit-font-feature-settings:'liga'\">refresh</span></div>")
