@@ -1066,7 +1066,8 @@ def render(brand: str):
             "상태 필터",
             options=status_options,
             default=["🚨 긴급", "⚠️ 보충", BLOCKED_BADGE],
-            key=f"rg_{brand}_status_filter",
+            # v2: 기본값에 '⛔ 입고불가' 추가 — 기존 세션에 남은 옛 값(긴급·보충)이 새 기본값을 덮지 않도록 키 변경
+            key=f"rg_{brand}_status_filter_v2",
         )
 
     # 입고권장 — inbound_basic 그대로 표시 (= 쿠팡 옵션 SKU 단위 = 세트수).
