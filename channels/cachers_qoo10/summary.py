@@ -218,9 +218,8 @@ def render():
         sync_slot = st.empty()       # 'QSM 기준 시각' 자리 — 조회 중에는 같은 자리에 도는 표시
         if refresh_button("q10u_sum_refresh", help="QSM 다시 조회 (평소 5분마다 갱신)"):
             collect_summary.clear()
-    with sync_slot:
-        with st.spinner("QSM 조회 중..."):
-            s = collect_summary()
+    sync_slot.caption("⏳ QSM 조회 중...")   # 같은 자리에서 조회 중 → 시각으로 교체(별도 스피너 줄 없음)
+    s = collect_summary()
     sync_slot.caption(f"QSM 기준 {s['at']:%m-%d %H:%M}")
     for e in s['errors']:
         st.warning(f"⚠️ {e}")
