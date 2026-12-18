@@ -63,10 +63,7 @@ def _collect_bar():
     # 새 API ID 전에는 버튼만 잠금(안내는 도움말로 — 상단 경고 배너는 사용자 요청으로 제거 2026-12-18)
     c2, _ = st.columns([2, 3])
     if c2.button("🔄 주문수집 (QSM)", type="primary", width="stretch", key="q10u_col_fetch",
-                 disabled=not (qapi.has_credentials() and reissued),
-                 help=("QSM 신규주문을 전부 가져와 국내/일본 판정 후 저장하고, QSM 을 배송준비로 바꿉니다."
-                       if reissued else
-                       "새 큐텐 API ID 등록 후 열립니다 (사이드바 Qoo10 자격증명).")):
+                 disabled=not (qapi.has_credentials() and reissued)):
         from channels.cachers_qoo10.collect import collect_and_save
         with st.spinner("QSM 조회·저장 중..."):
             try:
