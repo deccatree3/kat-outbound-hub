@@ -79,12 +79,16 @@ def _section_create(rows):
         with st.spinner("KSE 배송접수 중..."):
             res = kse.create_orders([pkg for _, pkg, _ in sel])
         by_pack = {p: o for p, _, o in sel}
-        ok_n = 0
+        from channels.cachers_qoo10 import qsm_sync as QS
+        server_ref = QS.KSE_TEST if creds.get('use_test', True) else QS.KSE_LIVE
+        ok_n, dispatched = 0, []
         for r in res:
             orders = by_pack.get(str(r['pack_no']), [])
             if r['ok']:
                 L.transition(orders, L.DISPATCHED, action='kse_create', kse_k_no=r['k_no'],
-                             local_tracking_no=r['local_no'] or None, region=r['region'] or None)
+                             local_tracking_no=r['local_no'] or None, region=r['region'] or None,
+                             batch_ref=server_ref)
+                dispatched += orders
                 ok_n += 1
             else:
                 for o in orders:
@@ -94,6 +98,29 @@ def _section_create(rows):
                          columns={'pack_no': '장바구니', 'ok': '성공', 'k_no': '송장번호(KSE 접수번호)',
                                   'status_desc': 'KSE 상태', 'message': '메시지'}),
                      hide_index=True, width="stretch")
+        if dispatched:
+            _send_waybills(dispatched, server_ref)
+
+
+def _send_waybills(order_nos, server_ref):
+    """송장번호 발급 즉시 QSM 송장 등록 (실서버 접수건만). 실패·대기 건은 cron 이 재시도."""
+    from channels.cachers_qoo10 import qsm_sync as QS
+    if server_ref != QS.KSE_LIVE:
+        st.info("🧪 테스트서버 접수건 — QSM 송장 전송 안 함")
+        return
+    try:
+        with st.spinner("QSM 송장 등록 중..."):
+            w = QS.send_kr_waybills(order_nos)
+    except Exception as ex:
+        st.warning(f"QSM 송장 등록 오류 — 자동 동기화가 다시 시도합니다: {ex}")
+        return
+    if w['blocked']:
+        st.info(f"QSM 송장 전송 보류: {w['blocked']}")
+    elif w['failed']:
+        st.warning(f"QSM 송장 등록 성공 {len(w['ok'])} / 실패 {len(w['failed'])}건 — 실패 건은 자동 동기화가 다시 시도합니다.")
+        st.dataframe(pd.DataFrame(w['failed'], columns=['주문번호', '사유']), hide_index=True)
+    else:
+        st.success(f"QSM 송장 등록 {len(w['ok'])}건 완료 (배송중)")
 
 
 def _section_outputs():
@@ -103,9 +130,10 @@ def _section_outputs():
     seq = c2.number_input("차수", min_value=1, max_value=20, value=1, key="q10u_kr_seq")
     lane = c3.text_input("라벨 라인코드(L3 등)", value="", key="q10u_kr_lane",
                          help="KSE 쉽먼트 라벨 우측 상단 코드. 의미 확인 전까지 비워두거나 직접 입력.")
-    rows = [r for r in L.list_orders(route='KR', statuses=[L.DISPATCHED], days=30,
-                                     include_raw=True, limit=2000)
-            if r.get('dispatched_at') and r['dispatched_at'].date() == day]
+    # 송장 즉시 전송으로 출고지시 → 배송중이 바로 되므로 배송중·배송완료도 포함 (취소 제외)
+    rows = [r for r in L.list_orders(route='KR', statuses=[L.DISPATCHED, L.SHIPPING, L.DELIVERED],
+                                     days=30, include_raw=True, limit=2000)
+            if r.get('dispatched_at') and r['dispatched_at'].date() == day and r.get('kse_k_no')]
     if not rows:
         st.caption(f"{day} 출고지시(K번호 발급)된 국내 주문이 없습니다.")
         return

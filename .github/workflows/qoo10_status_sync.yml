@@ -1,6 +1,7 @@
 name: 큐텐 배송상태 반영 (통합 채널)
 
-# QSM 배송중·배송완료를 읽어 통합 채널 주문현황(ledger) 상태를 맞춘다. 읽기만 함.
+# 통합 채널 주문현황(ledger) 동기화: ① QSM 취소 반영 ② 국내 송장(K번호) QSM 등록 재시도(유일한 쓰기)
+# ③ QSM 배송중·배송완료 반영. 조치 필요 시만 Slack.
 # 일본 송장은 기존 자동 동기화(kse_daily: 17:30/06:30/08:30)가 QSM 에 등록 → 그 10분 뒤 반영,
 # + 09:30 신규주문 알림 때 한 번 더.
 # 새 큐텐 API ID(재발급 키)일 때만 동작, 구형 키면 스크립트가 바로 종료.
@@ -41,4 +42,5 @@ jobs:
           QOO10_API_KEY:   ${{ secrets.QOO10_API_KEY }}
           QOO10_USER_ID:   ${{ secrets.QOO10_USER_ID }}
           QOO10_PASSWORD:  ${{ secrets.QOO10_PASSWORD }}
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
         run: python scripts/qoo10_status_sync.py
