@@ -3,7 +3,7 @@ import pandas as pd
 import streamlit as st
 
 from db import qoo10_ledger as L
-from channels.cachers_qoo10._ui import section, tool_row
+from channels.cachers_qoo10._ui import section, subsection, tool_row
 
 ROUTE_LABEL = {'KR': '국내', 'JP': '일본', 'UNKNOWN': '미정'}
 FLAG_LABEL = {'MATCH': '일치', 'MISMATCH': '경로불일치', 'NEED_MAPPING': 'SKU매핑필요',
@@ -130,7 +130,106 @@ def render():
         st.error("주문현황 테이블 준비 실패 (DB 연결 확인)")
         return
     section("주문수집/출고지시")
+    subsection("1) 주문수집")
     _collect_bar()
+    subsection("2) 출고지시")
+    _dispatch_block()
+
+
+def _pending_table(p_kr, p_jp):
+    rows = []
+    for route, p in (('국내', p_kr), ('일본', p_jp)):
+        for r in p['ready']:
+            rows.append({'출고처': route, '주문번호': r['order_no'], '장바구니': r.get('pack_no'),
+                         '상품명': r.get('product_name'), '옵션': r.get('product_option'), '수량': r.get('qty')})
+    return pd.DataFrame(rows)
+
+
+def _dispatch_block():
+    """출고지시 버튼 → 국내(KSE 배송접수+물류센터 파일 ZIP) · 일본(출고요청서) 다운로드."""
+    from channels.cachers_qoo10 import dispatch as D
+    from qoo10 import generator as qgen
+    from qoo10 import kse_kr_client as kse
+    from utils.timezone import kst_today
+    p_kr, p_jp = D.pending('KR'), D.pending('JP')
+    n_kr, n_jp = len(p_kr['ready']), len(p_jp['ready'])
+    excluded = []
+    for route, p in (('국내', p_kr), ('일본', p_jp)):
+        for r in p['not_ready']:
+            excluded.append({'출고처': route, '주문번호': r['order_no'], '사유': r.get('last_error') or 'QSM 배송준비 전환 안 됨'})
+        for r in p['dup']:
+            excluded.append({'출고처': route, '주문번호': r['order_no'], '사유': '이미 출고요청서에 들어간 주문(중복 방지)'})
+        for r in p['held']:
+            excluded.append({'출고처': route, '주문번호': r['order_no'], '사유': '보류(아래 보류에서 처리)'})
+    st.caption(f"출고지시 대기: 국내 {n_kr}건 · 일본 {n_jp}건" + (f" · 제외 {len(excluded)}건" if excluded else ""))
+    if n_kr or n_jp:
+        with st.expander("대기 주문 보기", expanded=False):
+            st.dataframe(_pending_table(p_kr, p_jp), hide_index=True, width="stretch")
+    if excluded:
+        with st.expander(f"⚠️ 출고지시 제외 {len(excluded)}건", expanded=False):
+            st.dataframe(pd.DataFrame(excluded), hide_index=True, width="stretch")
+
+    c1, c2, c3 = st.columns(3)
+    day = c1.date_input("출고지시일", value=kst_today(), key="q10u_dp_day")
+    seq = c2.number_input("차수", min_value=1, max_value=50,
+                          value=int(qgen.next_brief_sequence(day) or 1), key="q10u_dp_seq")
+    lane = c3.text_input("라벨 라인코드(L3 등)", value="", key="q10u_dp_lane",
+                         help="KSE 쉽먼트 라벨 우측 상단 코드. 확인 전까지 비워 둠.")
+    live = not kse.load_credentials().get('use_test', True)
+    ok = True
+    if n_kr and live:
+        ok = st.checkbox(f"국내 {n_kr}건을 KSE 실서버에 배송접수합니다 (접수 취소 API 없음)", key="q10u_dp_confirm")
+    if st.button("🚚 출고지시", type="primary", key="q10u_dp_run", disabled=not ((n_kr or n_jp) and ok)):
+        try:
+            with st.spinner("출고지시 중 (QSM 재확인 → KSE 접수 → 파일 생성)..."):
+                st.session_state['q10u_dp_result'] = D.run(day, int(seq), lane)
+        except Exception as ex:
+            st.session_state['q10u_dp_result'] = {'fatal': str(ex)}
+    _dispatch_result(st.session_state.get('q10u_dp_result'))
+
+
+def _dispatch_result(res):
+    if not res:
+        return
+    if res.get('fatal'):
+        st.error(f"출고지시 중단 — {res['fatal']}")
+        return
+    if res.get('gone'):
+        st.warning(f"QSM 에서 빠진 주문(취소 등) {len(res['gone'])}건 제외: " + ', '.join(res['gone']))
+    kr, jp = res.get('kr') or {}, res.get('jp') or {}
+    if kr:
+        if kr.get('error'):
+            st.error(f"국내: {kr['error']}")
+        else:
+            msg = f"국내: KSE {kr.get('server')} 접수 {len(kr['created'])}건"
+            w = kr.get('waybill')
+            if isinstance(w, dict) and not w.get('error') and not w.get('blocked'):
+                msg += f" · QSM 송장 전송 {len(w.get('ok', []))}건" + (f" (실패 {len(w['failed'])})" if w.get('failed') else "")
+            st.success(msg)
+            for pack, orders, m in kr.get('invalid', []) + kr.get('failed', []):
+                st.error(f"국내 접수 안 됨 — 장바구니 {pack}: {m}")
+            if kr.get('unknown'):
+                st.error(f"다원 SKU 매핑 없는 상품 {len(kr['unknown'])}건 — 매핑 등록 후 파일 재생성 필요")
+            if kr.get('zip'):
+                name, data = kr['zip']
+                st.download_button(f"📦 국내 출고 파일 {name}", data=data, file_name=name, mime="application/zip",
+                                   type="primary", key="q10u_dp_dl_kr")
+    if jp:
+        if jp.get('error'):
+            st.error(f"일본: {jp['error']}")
+            if jp.get('missing'):
+                st.dataframe(pd.DataFrame(jp['missing'])[['상품명', '옵션정보']].drop_duplicates(),
+                             hide_index=True, width="stretch")
+        else:
+            st.success(f"일본: 출고요청서 {len(jp['orders'])}건 (브리프 #{jp.get('brief_id')})")
+            if jp.get('addr_changes'):
+                with st.expander(f"주소 정제 {len(jp['addr_changes'])}건 — 업로드 전 확인", expanded=True):
+                    st.dataframe(pd.DataFrame(jp['addr_changes']), hide_index=True, width="stretch")
+            name, data = jp['file']
+            st.download_button(f"📥 일본 출고요청서 {name}", data=data, file_name=name,
+                               mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                               type="primary", key="q10u_dp_dl_jp")
+            st.caption("KSE 일본 OMS > 주문관리 > 주문업로드 (11시 마감)")
 
 
 def render_reports():

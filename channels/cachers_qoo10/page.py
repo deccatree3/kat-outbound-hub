@@ -5,7 +5,7 @@
 
 화면(탭 없음, 위→아래)
   요약           QSM 현황(주문/배송·클레임·고객 문의)
-  주문수집/출고지시  주문수집 버튼 → 🇰🇷 국내 출고(KSE 배송접수 → 물류센터 파일) · 🇯🇵 일본 출고(출고요청서)
+  주문수집/출고지시  1) 주문수집 버튼  2) 출고지시 버튼 → 국내 ZIP(KSE 접수+물류센터 파일) · 일본 출고요청서 다운로드
   일별 현황 · 세부 주문내역 · 보류
 위젯 key 는 전부 'q10u_' 접두사(기존 채널 key 충돌 방지).
 """
@@ -119,11 +119,9 @@ def render_page():
     render_summary()
 
     # 탭 없이 한 화면: 요약(위) → 주문수집/출고지시(국내·일본 출고 작업) → 일별 현황·세부 주문내역·보류
-    from channels.cachers_qoo10 import _tab_status, _tab_kr, _tab_jp
-    from channels.cachers_qoo10._ui import subsection
+    from channels.cachers_qoo10 import _tab_status
     _tab_status.render()
-    subsection("🇰🇷 국내 출고")
-    _tab_kr.render()
-    subsection("🇯🇵 일본 출고")
-    _tab_jp.render()
+    if st.toggle("국내 출고 — KSE API 없이 기존 방식 (KSE OMS 주문내역 엑셀 업로드)", key="q10u_kr_legacy"):
+        from channels.cachers_qoo10_kr.page import render_page as legacy
+        legacy()
     _tab_status.render_reports()
