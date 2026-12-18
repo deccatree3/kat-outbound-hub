@@ -10,7 +10,6 @@ FLAG_LABEL = {'MATCH': '일치', 'MISMATCH': '경로불일치', 'NEED_MAPPING': 
               'CONFLICT': '매핑충돌', 'NO_CARRIER': '택배사없음'}
 STAT_COLS = [L.COLLECTED, L.HOLD, L.DISPATCHED, L.SHIPPING, L.DELIVERED, L.CANCELLED]
 ALL_STATUS = STAT_COLS
-LIVE_VIEW = True   # ⏳ 임시(2026-12-18): 일별 현황·세부 주문내역을 QSM·KSE 실시간 조회로 — 확인 후 롤백
 
 
 DETAIL_COLS = ['주문수집일', '주문일', '주문번호', '장바구니', '출고처', '상태', '발송기한', '발송지연일', 'QSM 배송준비', '출고지시', '배송중',
@@ -132,13 +131,6 @@ def render():
         return
     _collect_bar()
     st.divider()
-
-    # ⏳ 임시: 새 API ID 전 화면 확인용 실시간 보기 (확인 후 LIVE_VIEW=False 또는 롤백)
-    if LIVE_VIEW:
-        from channels.cachers_qoo10.live_view import render as render_live
-        render_live()
-        _hold_section()
-        return
 
     h1, h2 = st.columns([4, 1])
     section_title(h1, "일별 현황")
