@@ -36,10 +36,71 @@ def _render_kse_kr_sidebar():
                 st.error("저장 실패 (DB 연결 확인)")
 
 
+def _key_check(api_key: str):
+    """새 키로 QSM 읽기 1회(신규주문 조회) — (ok, 메시지). 저장 전 검증용."""
+    import datetime
+
+    from qoo10 import api_client as qapi
+    try:
+        e = datetime.date.today() + datetime.timedelta(days=1)
+        s = e - datetime.timedelta(days=7)
+        import json
+
+        import requests
+        r = requests.get(qapi.BASE_URL, params={
+            'v': '1.0', 'returnType': 'json', 'method': 'ShippingBasic.GetShippingInfo_v2', 'key': api_key,
+            'ShippingStat': '2', 'search_Sdate': s.strftime('%Y%m%d'), 'search_Edate': e.strftime('%Y%m%d')},
+            timeout=30)
+        d = json.loads(r.text)
+        code = d.get('ResultCode')
+        if code is None:
+            return False, '큐텐이 키를 인식하지 못함(형식·값 확인)'
+        return str(code) == '0', f"{code} {d.get('ResultMsg') or ''}".strip()
+    except Exception as ex:
+        return False, f"{type(ex).__name__}: {ex}"
+
+
+def _render_qoo10_sidebar():
+    """Qoo10 API-Key — KSE 국내 키와 같은 형태(등록 상태 표시 + 저장된 키 채움 + 저장).
+    저장 전 새 키로 QSM 읽기 1회 검증, 실패하면 저장 안 함(기존 채널·자동 송장등록도 같은 키를 쓰므로)."""
+    import os
+
+    from qoo10 import api_client as qapi
+    db_key = (qapi.load_credentials_from_db() or {}).get('api_key') or ''
+    eff_key = qapi.load_credentials().get('api_key') or ''
+    if not db_key:
+        state = '❌ 미등록'
+    elif qapi.is_reissued_key(db_key):
+        state = '✅ 등록됨 (새 API ID)'
+    else:
+        state = '⚠️ 등록됨 (구형 인증키 · 폐기 예정)'
+    with st.sidebar.expander("🔑 Qoo10 API-Key", expanded=not qapi.is_reissued_key(db_key)):
+        key = st.text_input(f"API-Key  {state}", type="password", key="q10u_qoo10_key",
+                            value=db_key, placeholder="QSM 발급 API ID (Bh…)")
+        if eff_key and eff_key != db_key:
+            src = '환경변수' if os.environ.get('QOO10_API_KEY') else 'Streamlit secrets'
+            st.caption(f"⚠️ 현재 {src}의 키가 우선 적용 중 — 여기 저장한 값은 그쪽을 지워야 반영됩니다.")
+        st.caption("기존 Qoo10-국내/일본 채널과 자동 송장등록도 같은 키를 씁니다. 저장 전 QSM 조회로 검증합니다.")
+        if st.button("저장", key="q10u_qoo10_save", width="stretch"):
+            new = (key or '').strip()
+            if not new:
+                st.error("API-Key 를 입력하세요")
+            elif new == db_key:
+                st.info("변경 없음")
+            else:
+                ok, msg = _key_check(new)
+                if not ok:
+                    st.error(f"QSM 조회 실패 — 저장하지 않았습니다 ({msg})")
+                elif qapi.save_credentials_to_db(api_key=new):
+                    st.success("검증·저장 완료" + (" (새 API ID)" if qapi.is_reissued_key(new) else " (구형 형식 키)"))
+                    st.rerun()
+                else:
+                    st.error("저장 실패 (DB 연결 확인)")
+
+
 def render_page():
     # KSE 일본 OMS 로그인은 통합 채널 화면에서 쓰지 않음(송장은 kse_auto_sync cron 이 DB 값 사용) → 사이드바 제외
-    from channels.cachers_qoo10_jpn._stepper import render_credentials_sidebar
-    render_credentials_sidebar()
+    _render_qoo10_sidebar()
     _render_kse_kr_sidebar()
 
     # 상단 요약 (QSM 읽기만) — 탭과 무관하게 항상 표시
