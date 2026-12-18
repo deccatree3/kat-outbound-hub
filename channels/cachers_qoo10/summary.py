@@ -210,8 +210,9 @@ def _render_cards(s):
             st.caption('조회 실패')
 
 
+@st.fragment
 def render():
-    """통합 채널 상단 '요약' 섹션 — QSM 홈 요약판 형태(3칸 카드)."""
+    """통합 채널 상단 '요약' 섹션 (독립 구역: 새로고침은 요약만 다시 그림) — QSM 홈 요약판 형태(3칸 카드)."""
     section("요약")
     with tool_row():
         sync_slot = st.empty()

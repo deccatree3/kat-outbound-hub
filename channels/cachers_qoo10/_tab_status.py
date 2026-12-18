@@ -130,7 +130,20 @@ def render():
         st.error("주문현황 테이블 준비 실패 (DB 연결 확인)")
         return
     _collect_bar()
+    _daily_section()
+    _detail_section()
 
+    _hold_section()
+
+    stuck = L.stuck(days=2)
+    if stuck:
+        with st.expander(f"⏰ 2일 이상 진행 없음 {len(stuck)}건", expanded=False):
+            st.dataframe(to_frame(stuck), hide_index=True, width="stretch")
+
+
+@st.fragment
+def _daily_section():
+    """일별 현황 — 독립 구역(fragment): 여기 조회 버튼은 이 섹션만 다시 그림."""
     section("일별 현황")
     if 'q10u_stat_days_applied' not in st.session_state:
         st.session_state['q10u_stat_days_applied'] = 30
@@ -143,6 +156,10 @@ def render():
     stat_days = int(st.session_state['q10u_stat_days_applied'])
     _stats_table(stat_days)
 
+
+@st.fragment
+def _detail_section():
+    """세부 주문내역 — 독립 구역(fragment): 필터 변경은 이 섹션만 다시 그림."""
     section("세부 주문내역")
     f1, f2, f3 = st.columns([1, 3, 1])
     route = f1.selectbox("출고처", ['전체', '국내', '일본'], key="q10u_st_route")
@@ -155,10 +172,3 @@ def render():
     df = to_frame(rows)
     st.dataframe(df, hide_index=True, width="stretch")
     st.caption(f"{len(df)}건")
-
-    _hold_section()
-
-    stuck = L.stuck(days=2)
-    if stuck:
-        with st.expander(f"⏰ 2일 이상 진행 없음 {len(stuck)}건", expanded=False):
-            st.dataframe(to_frame(stuck), hide_index=True, width="stretch")
