@@ -391,7 +391,9 @@ def get_orders(k_nos: List[str], **kw) -> Dict[str, dict]:
 
 
 def tracking(k_nos: List[str], **kw) -> List[dict]:
-    """배송추적조회 (20건 단위). Data 원소 리스트."""
+    """배송추적조회 (20건 단위). 건별 Data 리스트.
+    실응답(2026-12-18 실서버 확인) = {K번호: {Code, Message, Data: {TrkNo, Status, StatusDesc,
+    LocalTrackingCompany, LocalTrackingNo, TrackingList:[{Status, StatusDesc, Summary, Datetime}]}}}"""
     out: List[dict] = []
     for i in range(0, len(k_nos), CHUNK):
         resp = _post('tracking', ','.join(k_nos[i:i + CHUNK]), plaintext=True, **kw)
@@ -400,4 +402,8 @@ def tracking(k_nos: List[str], **kw) -> List[dict]:
             out.extend(data)
         elif isinstance(data, dict):
             out.append(data)
+        else:  # K번호 키 구조
+            for v in resp.values():
+                if isinstance(v, dict) and isinstance(v.get('Data'), dict):
+                    out.append(v['Data'])
     return out
