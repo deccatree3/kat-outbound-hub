@@ -88,6 +88,48 @@ def _ensure_creds_table():
         return False
 
 
+def save_pending_key(api_key: str) -> bool:
+    """새 API-Key 시험용 칸(qoo10_credentials.pending_api_key)에 저장 — 운영 키(api_key)는 그대로.
+    새 키 사용법(키 단독 / 키+QSM ID·비번 등) 확인 전까지 기존 채널·자동 송장등록이 멈추지 않게."""
+    pg = _try_import_pg()
+    if not pg:
+        return False
+    try:
+        _ensure_creds_table()
+        conn = pg.connect()
+        with conn.cursor() as cur:
+            cur.execute("ALTER TABLE qoo10_credentials ADD COLUMN IF NOT EXISTS pending_api_key TEXT")
+            cur.execute("ALTER TABLE qoo10_credentials ADD COLUMN IF NOT EXISTS pending_saved_at TIMESTAMP")
+            cur.execute("""INSERT INTO qoo10_credentials (id, pending_api_key, pending_saved_at)
+                           VALUES (1, %s, (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Seoul'))
+                           ON CONFLICT (id) DO UPDATE SET pending_api_key = EXCLUDED.pending_api_key,
+                               pending_saved_at = EXCLUDED.pending_saved_at""", (api_key,))
+        conn.commit()
+        conn.close()
+        return True
+    except Exception:
+        return False
+
+
+def load_pending_key() -> Optional[str]:
+    pg = _try_import_pg()
+    if not pg:
+        return None
+    try:
+        conn = pg.connect(autocommit=True)
+        with conn.cursor() as cur:
+            cur.execute("SELECT column_name FROM information_schema.columns "
+                        "WHERE table_name='qoo10_credentials' AND column_name='pending_api_key'")
+            if not cur.fetchone():
+                return None
+            cur.execute("SELECT pending_api_key FROM qoo10_credentials WHERE id = 1")
+            row = cur.fetchone()
+        conn.close()
+        return row[0] if row else None
+    except Exception:
+        return None
+
+
 def load_credentials_from_db() -> Dict:
     """DB에서 단일 자격증명 행 로드. 없으면 빈 dict 반환."""
     pg = _try_import_pg()

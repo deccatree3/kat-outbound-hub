@@ -91,7 +91,13 @@ def _render_qoo10_sidebar():
             else:
                 ok, msg = (True, '') if new == db_key else _key_check(new)
                 if not ok:
-                    st.error(f"API-Key 로 QSM 조회 실패 — 저장하지 않았습니다 ({msg})")
+                    # 운영 키는 그대로 두고 새 키는 시험용 칸에 저장(사용 방식 확인용), ID·비번은 저장
+                    qapi.save_credentials_to_db(user_id=new_uid or None, password=new_pw or None)
+                    if qapi.save_pending_key(new):
+                        st.warning(f"새 API-Key 로 바로 조회되지 않아({msg}) 시험용으로 따로 저장했습니다. "
+                                   "기존 키로 계속 운영하면서 사용 방식을 확인합니다.")
+                    else:
+                        st.error("저장 실패 (DB 연결 확인)")
                 elif qapi.save_credentials_to_db(api_key=new, user_id=new_uid or None, password=new_pw or None):
                     st.success("저장 완료")
                     st.rerun()
