@@ -169,12 +169,11 @@ def _dispatch_block():
         with st.expander(f"⚠️ 출고지시 제외 {len(excluded)}건", expanded=False):
             st.dataframe(pd.DataFrame(excluded), hide_index=True, width="stretch")
 
-    c1, c2, c3 = st.columns(3)
+    c1, c2, _ = st.columns(3)
     day = c1.date_input("출고지시일", value=kst_today(), key="q10u_dp_day")
     seq = c2.number_input("차수", min_value=1, max_value=50,
                           value=int(qgen.next_brief_sequence(day) or 1), key="q10u_dp_seq")
-    lane = c3.text_input("라벨 라인코드(L3 등)", value="", key="q10u_dp_lane",
-                         help="KSE 쉽먼트 라벨 우측 상단 코드. 확인 전까지 비워 둠.")
+    lane = ''   # 쉽먼트 라벨 라인코드(L3) — KSE 회신상 생략 가능, 고정 빈칸
     live = not kse.load_credentials().get('use_test', True)
     ok = True
     if n_kr and live:
