@@ -13,6 +13,12 @@ def section(title: str):
         unsafe_allow_html=True)
 
 
+def subsection(title: str):
+    """섹션 안 소제목(밑줄 없음, 섹션 제목보다 작게)."""
+    st.markdown(f"<div style='font-size:1.05rem;font-weight:700;margin:10px 0 4px'>{title}</div>",
+                unsafe_allow_html=True)
+
+
 def tool_row(align: str = "bottom"):
     """밑줄 아래 도구 줄(가로 배치). align: 'bottom'(입력칸+버튼) / 'center'(아이콘+글자)."""
     return st.container(horizontal=True, vertical_alignment=align, gap="small")

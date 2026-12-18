@@ -3,11 +3,10 @@
 채널 선택 목록 노출(dashboard CHANNELS 의 cachers_qoo10_unified).
 완성·검증 후 CHANNELS 에 올리고 기존 cachers_qoo10_korea / cachers_qoo10_jpn 은 블라인드.
 
-탭
-  ① 주문현황  주문수집 버튼(QSM 상태 2·3 → 택배사+상품 분류 → 저장, cron 과 같은 함수)
-              + 출고처·주문수집일별 통계 + 세부 주문내역 + 보류 처리(매핑 등록)
-  ② 국내 출고 KSE 국내 API 배송접수 → K번호 → 다원 발주서·패킹·부착문서·쉽먼트 라벨
-  ③ 일본 출고 KSE 일본 출고요청서(기존 단계 재사용, 일본 주문만 브리프 저장)
+화면(탭 없음, 위→아래)
+  요약           QSM 현황(주문/배송·클레임·고객 문의)
+  주문수집/출고지시  주문수집 버튼 → 🇰🇷 국내 출고(KSE 배송접수 → 물류센터 파일) · 🇯🇵 일본 출고(출고요청서)
+  일별 현황 · 세부 주문내역 · 보류
 위젯 key 는 전부 'q10u_' 접두사(기존 채널 key 충돌 방지).
 """
 import streamlit as st
@@ -119,15 +118,12 @@ def render_page():
     from channels.cachers_qoo10.summary import render as render_summary
     render_summary()
 
-    tab_status, tab_kr, tab_jp = st.tabs([
-        "📊 주문현황", "🇰🇷 국내 출고", "🇯🇵 일본 출고",
-    ])
-    with tab_status:
-        from channels.cachers_qoo10._tab_status import render
-        render()
-    with tab_kr:
-        from channels.cachers_qoo10._tab_kr import render
-        render()
-    with tab_jp:
-        from channels.cachers_qoo10._tab_jp import render
-        render()
+    # 탭 없이 한 화면: 요약(위) → 주문수집/출고지시(국내·일본 출고 작업) → 일별 현황·세부 주문내역·보류
+    from channels.cachers_qoo10 import _tab_status, _tab_kr, _tab_jp
+    from channels.cachers_qoo10._ui import subsection
+    _tab_status.render()
+    subsection("🇰🇷 국내 출고")
+    _tab_kr.render()
+    subsection("🇯🇵 일본 출고")
+    _tab_jp.render()
+    _tab_status.render_reports()

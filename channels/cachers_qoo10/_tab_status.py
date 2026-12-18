@@ -129,7 +129,12 @@ def render():
     if not L.ensure_schema():
         st.error("주문현황 테이블 준비 실패 (DB 연결 확인)")
         return
+    section("주문수집/출고지시")
     _collect_bar()
+
+
+def render_reports():
+    """일별 현황 · 세부 주문내역 · 보류 · 정체 (출고 작업 아래)."""
     _daily_section()
     _detail_section()
 
