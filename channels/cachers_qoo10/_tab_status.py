@@ -124,7 +124,7 @@ def _collect_dispatch():
     server = '테스트서버' if kse.load_credentials().get('use_test', True) else '실서버'
     st.caption(f"국내 KSE 배송접수 서버: {server}")
     b, _ = st.columns([2, 3])
-    if b.button("🚚 주문수집/출고지시", type="primary", width="stretch", key="q10u_cd_run",
+    if b.button("🚚 주문수집 및 출고지시", type="primary", width="stretch", key="q10u_cd_run",
                 disabled=not (qapi.has_credentials() and qapi.is_reissued_key())):
         st.session_state.pop('q10u_dp_result', None)
         with st.spinner("주문수집 중 (QSM 조회·저장·배송준비 전환)..."):
