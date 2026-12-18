@@ -292,10 +292,34 @@ def is_reissued_key(api_key: Optional[str] = None) -> bool:
 
 
 def has_credentials() -> bool:
-    """API 호출 가능 여부 = API-Key 만 있으면 됨.
-    2026-12 큐텐 인증 변경으로 아이디·비밀번호는 API 호출에 쓰이지 않고(get_sak 가 키를 그대로 사용),
-    새 API ID 는 키만 발급된다(아이디 없음)."""
-    return bool(load_credentials().get('api_key'))
+    """API 호출 가능 여부. 새 API Key(100자 미만)는 QSM ID·비밀번호까지 있어야 인증키 발급 가능."""
+    c = load_credentials()
+    if not c.get('api_key'):
+        return False
+    if is_reissued_key(c['api_key']):
+        return bool(c.get('user_id') and c.get('password'))
+    return True
+
+
+_SAK_CACHE: Dict[str, tuple] = {}   # api_key → (sak, 발급 시각)
+SAK_TTL_SEC = 3600
+
+
+def issue_sak(api_key: str, user_id: str, password: str) -> str:
+    """CertificationAPI.CreateCertificationKey: API Key + QSM ID + QSM 비밀번호 → 인증키(SAK).
+    2026-12-18 실검증: 새 API Key(Bh…g_3_, 52자)로 발급 code=0 → 132자 SAK → 조회 SUCCESS
+    (새 키를 key 로 직접 쓰면 인식 안 됨). 구형 128자 키로는 이 메서드가 -2."""
+    r = requests.get(BASE_URL, params={
+        'v': '1.0', 'returnType': 'json', 'method': 'CertificationAPI.CreateCertificationKey',
+        'key': api_key, 'user_id': user_id, 'pwd': password}, timeout=30)
+    try:
+        d = json.loads(r.text)
+    except json.JSONDecodeError:
+        raise RuntimeError(f"인증키 발급 응답 오류 HTTP {r.status_code}")
+    sak = d.get('ResultObject')
+    if str(d.get('ResultCode')) != '0' or not isinstance(sak, str) or not sak:
+        raise RuntimeError(f"인증키 발급 실패: {d.get('ResultCode')} {d.get('ResultMsg')}")
+    return sak
 
 
 def get_sak(api_key: Optional[str] = None,
@@ -303,21 +327,31 @@ def get_sak(api_key: Optional[str] = None,
             password: Optional[str] = None) -> str:
     """API 호출용 인증키(key) 반환.
 
-    ⚠️ 2026-12-17 변경: Qoo10 QAPI 가 레거시 SAK 발급
-    (CertificationAPI.CreateCertificationKey, user_id+pwd → 단기 SAK)을 폐기했다.
-    해당 메서드는 현재 올바른 자격증명으로도 ResultCode=-2 'システムエラー' 만 반환
-    (비번/유저 정오 무관 = 서버측 메서드 폐기). 실파일 검증 결과 QSM 발급 인증키
-    (GiosisCertificationKey=api_key)를 그대로 'key' 파라미터로 쓰면 code=0 SUCCESS.
-    → 더 이상 네트워크 교환 없이 api_key 를 그대로 반환한다.
-
-    user_id/password 인자는 하위호환을 위해 유지하나 사용하지 않는다.
+    - 새 API Key(100자 미만, Bh…g_3_): QSM ID·비밀번호로 CreateCertificationKey → SAK 발급(1시간 캐시).
+      KSE OMS 가 큐텐 쓰기에 성공하는 방식과 같다(키+ID/비번).
+    - 구형 인증키(100자 이상): 예전처럼 그대로 key 로 사용(읽기만 되고 쓰기는 -10016 거부 관측).
     인자 미지정 시 load_credentials() 에서 로드. api_key 없으면 RuntimeError.
     """
+    import time
+    c = None
     if not api_key:
-        api_key = load_credentials().get('api_key')
+        c = load_credentials()
+        api_key = c.get('api_key')
     if not api_key:
         raise RuntimeError("Qoo10 API 인증키(api_key)가 없습니다")
-    return api_key
+    if not is_reissued_key(api_key):
+        return api_key
+    cached = _SAK_CACHE.get(api_key)
+    if cached and time.time() - cached[1] < SAK_TTL_SEC:
+        return cached[0]
+    if not (user_id and password):
+        c = c or load_credentials()
+        user_id, password = user_id or c.get('user_id'), password or c.get('password')
+    if not (user_id and password):
+        raise RuntimeError("새 Qoo10 API Key 는 QSM ID·비밀번호가 있어야 인증키를 발급받을 수 있습니다")
+    sak = issue_sak(api_key, user_id, password)
+    _SAK_CACHE[api_key] = (sak, time.time())
+    return sak
 
 
 def fetch_orders(sak: str,

@@ -36,8 +36,9 @@ def _render_kse_kr_sidebar():
                 st.error("저장 실패 (DB 연결 확인)")
 
 
-def _key_check(api_key: str):
-    """새 키로 QSM 읽기 1회(신규주문 조회) — (ok, 메시지). 저장 전 검증용."""
+def _key_check(api_key: str, user_id: str = '', password: str = ''):
+    """키로 QSM 읽기 1회(신규주문 조회) — (ok, 메시지). 저장 전 검증용.
+    새 API Key(100자 미만)는 QSM ID·비밀번호로 인증키를 발급받아 조회(get_sak 와 같은 방식)."""
     import datetime
 
     from qoo10 import api_client as qapi
@@ -47,8 +48,12 @@ def _key_check(api_key: str):
         import json
 
         import requests
+        try:
+            sak = qapi.issue_sak(api_key, user_id, password) if qapi.is_reissued_key(api_key) else api_key
+        except Exception as ex:
+            return False, str(ex)
         r = requests.get(qapi.BASE_URL, params={
-            'v': '1.0', 'returnType': 'json', 'method': 'ShippingBasic.GetShippingInfo_v2', 'key': api_key,
+            'v': '1.0', 'returnType': 'json', 'method': 'ShippingBasic.GetShippingInfo_v2', 'key': sak,
             'ShippingStat': '2', 'search_Sdate': s.strftime('%Y%m%d'), 'search_Edate': e.strftime('%Y%m%d')},
             timeout=30)
         d = json.loads(r.text)
@@ -89,7 +94,7 @@ def _render_qoo10_sidebar():
             elif (new, new_uid, new_pw) == (db_key, db_uid, db_pw):
                 st.info("변경 없음")
             else:
-                ok, msg = (True, '') if new == db_key else _key_check(new)
+                ok, msg = (True, '') if new == db_key else _key_check(new, new_uid, new_pw)
                 if not ok:
                     # 운영 키는 그대로 두고 새 키는 시험용 칸에 저장(사용 방식 확인용), ID·비번은 저장
                     qapi.save_credentials_to_db(user_id=new_uid or None, password=new_pw or None)
