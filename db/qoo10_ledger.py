@@ -51,7 +51,7 @@ _TS_COL = {DISPATCHED: 'dispatched_at', SHIPPING: 'shipped_at',
            DELIVERED: 'delivered_at', CANCELLED: 'cancelled_at'}
 # 전이와 함께 갱신 가능한 컬럼
 _EXTRA_COLS = {'kse_k_no', 'local_tracking_no', 'region', 'waybill', 'shipping_corp',
-               'qsm_stat', 'brief_id', 'batch_ref', 'note'}
+               'qsm_stat', 'brief_id', 'batch_ref', 'note', 'dispatch_seq'}
 
 
 def can_transition(frm: str, to: str) -> bool:
@@ -93,6 +93,7 @@ CREATE TABLE IF NOT EXISTS {table} (
 );
 ALTER TABLE {table} ADD COLUMN IF NOT EXISTS region TEXT;
 ALTER TABLE {table} ADD COLUMN IF NOT EXISTS order_date TIMESTAMP;
+ALTER TABLE {table} ADD COLUMN IF NOT EXISTS dispatch_seq INT;
 CREATE INDEX IF NOT EXISTS idx_{table}_status ON {table} (status, route);
 CREATE INDEX IF NOT EXISTS idx_{table}_pack ON {table} (pack_no);
 CREATE INDEX IF NOT EXISTS idx_{table}_collected ON {table} (collected_at DESC)
@@ -268,7 +269,7 @@ def record_error(order_no: str, action: str, message: str) -> None:
 
 
 _COLS = ['order_no', 'pack_no', 'route', 'carrier', 'class_flag', 'product_name',
-         'product_option', 'qty', 'status', 'kse_k_no', 'local_tracking_no', 'region', 'waybill',
+         'product_option', 'qty', 'status', 'kse_k_no', 'local_tracking_no', 'region', 'waybill', 'dispatch_seq',
          'shipping_corp', 'qsm_stat', 'brief_id', 'batch_ref', 'note', 'last_action',
          'last_error', 'error_count', 'order_date', 'collected_at', 'dispatched_at', 'shipped_at',
          'delivered_at', 'cancelled_at', 'updated_at']

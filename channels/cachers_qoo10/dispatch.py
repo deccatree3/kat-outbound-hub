@@ -31,9 +31,50 @@ def pending(route: str) -> Dict[str, List[dict]]:
     return {'ready': ready, 'not_ready': not_ready, 'held': held, 'dup': dup}
 
 
-def run(day: datetime.date, seq: int, lane: str = '') -> Dict:
+_LOG_DDL = """CREATE TABLE IF NOT EXISTS qoo10_dispatch_log (
+    id BIGSERIAL PRIMARY KEY, work_date DATE NOT NULL, sequence INT NOT NULL,
+    kr_count INT, jp_count INT, created_at TIMESTAMP DEFAULT (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Seoul'))"""
+
+
+def next_seq(day: datetime.date) -> int:
+    """그날 다음 차수 = max(출고지시 기록 차수, 일본 브리프 차수) + 1 — 국내만 출고지시한 날도 1차가 겹치지 않게."""
+    from db import pg
+    from qoo10 import generator as qgen
+    n = 0
+    try:
+        conn = pg.connect()
+        with conn.cursor() as cur:
+            cur.execute(_LOG_DDL)
+            cur.execute("SELECT COALESCE(MAX(sequence), 0) FROM qoo10_dispatch_log WHERE work_date = %s", (day,))
+            n = int(cur.fetchone()[0] or 0)
+        conn.commit()
+        conn.close()
+    except Exception:
+        pass
+    return max(n + 1, int(qgen.next_brief_sequence(day) or 1))
+
+
+def _log_run(day, seq, kr_count, jp_count):
+    from db import pg
+    try:
+        conn = pg.connect()
+        with conn.cursor() as cur:
+            cur.execute(_LOG_DDL)
+            cur.execute("INSERT INTO qoo10_dispatch_log (work_date, sequence, kr_count, jp_count) VALUES (%s,%s,%s,%s)",
+                        (day, seq, kr_count, jp_count))
+        conn.commit()
+        conn.close()
+    except Exception:
+        pass
+
+
+def run(day: datetime.date = None, seq: int = None, lane: str = '') -> Dict:
+    """출고지시. day/seq 미지정 = 오늘 · 그날 다음 차수(자동)."""
+    from utils.timezone import kst_today
+    day = day or kst_today()
+    seq = seq or next_seq(day)
     from channels.cachers_qoo10.collect import gone_from_qsm
-    out = {'gone': [], 'kr': {}, 'jp': {}}
+    out = {'gone': [], 'kr': {}, 'jp': {}, 'day': day, 'seq': seq}
     kr, jp = pending('KR')['ready'], pending('JP')['ready']
     if not (kr or jp):
         return out
@@ -47,6 +88,8 @@ def run(day: datetime.date, seq: int, lane: str = '') -> Dict:
         out['kr'] = _run_kr(kr, day, seq, lane)
     if jp:
         out['jp'] = _run_jp(jp, day, seq)
+    _log_run(day, seq, len(out['kr'].get('created', [])) if out['kr'] else 0,
+             len(out['jp'].get('orders', [])) if out['jp'] else 0)
     return out
 
 
@@ -74,7 +117,7 @@ def _run_kr(rows: List[dict], day, seq, lane) -> Dict:
             if r['ok']:
                 L.transition(orders, L.DISPATCHED, action='kse_create', kse_k_no=r['k_no'],
                              local_tracking_no=r['local_no'] or None, region=r['region'] or None,
-                             batch_ref=server_ref)
+                             batch_ref=server_ref, dispatch_seq=int(seq))
                 res['created'] += orders
             else:
                 for o in orders:
@@ -130,7 +173,7 @@ def _run_jp(rows: List[dict], day, seq) -> Dict:
         pass
     qgen.save_brief_outbound(bid, xlsx, name)
     orders = [str(r['order_no']) for r in rows]
-    L.transition(orders, L.DISPATCHED, action='jp_outbound', brief_id=bid)
+    L.transition(orders, L.DISPATCHED, action='jp_outbound', brief_id=bid, dispatch_seq=int(seq))
     res.update({'orders': orders, 'brief_id': bid, 'file': (name, xlsx),
                 'audit': qgen.compute_audit(qsm_rows, out_rows, mappings)})
     return res

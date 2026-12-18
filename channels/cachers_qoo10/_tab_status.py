@@ -148,9 +148,7 @@ def _pending_table(p_kr, p_jp):
 def _dispatch_block():
     """출고지시 버튼 → 국내(KSE 배송접수+물류센터 파일 ZIP) · 일본(출고요청서) 다운로드."""
     from channels.cachers_qoo10 import dispatch as D
-    from qoo10 import generator as qgen
     from qoo10 import kse_kr_client as kse
-    from utils.timezone import kst_today
     p_kr, p_jp = D.pending('KR'), D.pending('JP')
     n_kr, n_jp = len(p_kr['ready']), len(p_jp['ready'])
     excluded = []
@@ -169,11 +167,6 @@ def _dispatch_block():
         with st.expander(f"⚠️ 출고지시 제외 {len(excluded)}건", expanded=False):
             st.dataframe(pd.DataFrame(excluded), hide_index=True, width="stretch")
 
-    c1, c2, _ = st.columns(3)
-    day = c1.date_input("출고지시일", value=kst_today(), key="q10u_dp_day")
-    seq = c2.number_input("차수", min_value=1, max_value=50,
-                          value=int(qgen.next_brief_sequence(day) or 1), key="q10u_dp_seq")
-    lane = ''   # 쉽먼트 라벨 라인코드(L3) — KSE 회신상 생략 가능, 고정 빈칸
     live = not kse.load_credentials().get('use_test', True)
     ok = True
     if n_kr and live:
@@ -183,7 +176,7 @@ def _dispatch_block():
                  disabled=not ((n_kr or n_jp) and ok)):
         try:
             with st.spinner("출고지시 중 (QSM 재확인 → KSE 접수 → 파일 생성)..."):
-                st.session_state['q10u_dp_result'] = D.run(day, int(seq), lane)
+                st.session_state['q10u_dp_result'] = D.run()   # 오늘 · 그날 다음 차수 자동, 라벨 라인코드 빈칸
         except Exception as ex:
             st.session_state['q10u_dp_result'] = {'fatal': str(ex)}
     _dispatch_result(st.session_state.get('q10u_dp_result'))
