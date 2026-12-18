@@ -64,6 +64,10 @@ class _DBFile:
         return 0
 
 
+# 관리 상품이지만 쿠팡 입고생성 양식에 없는 옵션(판매중지 등) — 1-2 리스트에 표시만, 확정·저장 불가
+BLOCKED_BADGE = "⛔ 입고불가"
+
+
 _UPLOAD_GUIDE_ROWS = [
     ("WMS 재고 파일", FILE_TYPE_WMS,
      "태영WMS > 재고현황 다운로드 (또는 다원WMS: 재고관리 > 창고별로케이션별재고(OWNER) > 우클릭 Export)",
@@ -557,7 +561,13 @@ def render(brand: str):
         return
 
     cp_total_before = len(cp_snap.rows)
+    # 입고생성 양식에 없는 옵션(판매중지 등 쿠팡이 입고 불가 처리) — 리스트에서 지우지 않고
+    # '⛔ 입고불가'로 따로 보여준다(재발주 불가 상황 인지용). cp_snap.rows(스냅샷 저장분)는 종전대로 양식 기준.
+    tpl_blocked_rows = []
     if tpl_option_ids:
+        tpl_blocked_rows = [
+            r for r in cp_snap.rows if r.coupang_option_id not in tpl_option_ids
+        ]
         cp_snap.rows = [
             r for r in cp_snap.rows if r.coupang_option_id in tpl_option_ids
         ]
@@ -630,7 +640,9 @@ def render(brand: str):
 
     # ─── 4. 기본 추천 수량 계산 (판매 기반) ──────────────────────
     rows = []
-    for cp in cp_snap.rows:
+    _blocked_ids = {r.coupang_option_id for r in tpl_blocked_rows}
+    for cp in list(cp_snap.rows) + tpl_blocked_rows:
+        tpl_blocked = cp.coupang_option_id in _blocked_ids
         cm = cp_master_by_opt.get(cp.coupang_option_id)
         if not cm:
             if not include_all:
@@ -722,7 +734,15 @@ def render(brand: str):
             "shelf_life_days": shelf_life,
             "weight_g": weight_g,
             "master_missing": cm is None,
+            "tpl_blocked": False,
         })
+        if tpl_blocked:
+            # 쿠팡 입고 생성 불가 → 추천·확정 0, 팔레트 최적화 제외
+            rows[-1].update({
+                "urgency": BLOCKED_BADGE, "urgency_key": "blocked", "tpl_blocked": True,
+                "basic_boxes": 0, "inbound_basic": 0, "inbound_pallet": 0,
+                "pallet_boxes": 0, "inbound_final": 0,
+            })
 
     if not rows:
         st.warning(
@@ -771,6 +791,7 @@ def render(brand: str):
                 days_until_stockout=row["days_until_stockout"],
             )
             for _, row in base_df.iterrows()
+            if not row["tpl_blocked"]
         ]
         pallet_result = optimize_to_pallet(
             pallet_items,
@@ -814,6 +835,9 @@ def render(brand: str):
 
     for i, row in base_df.iterrows():
         opt = int(row["coupang_option_id"])
+        if row["tpl_blocked"]:
+            st.session_state[_session_key].pop(opt, None)   # 입고불가 → 항상 0
+            continue
         if opt in st.session_state[_session_key]:
             base_df.at[i, "inbound_final"] = st.session_state[_session_key][opt]
 
@@ -1017,6 +1041,18 @@ def render(brand: str):
         axis=1,
     )
 
+    _blk = allocated_df[allocated_df["tpl_blocked"]]
+    if len(_blk) > 0:
+        st.error(
+            f"⛔ **입고불가 {len(_blk)}건** — 관리 상품이지만 쿠팡 입고생성 양식에 없습니다 "
+            "(판매중지 등 쿠팡 측 제한 추정). 재발주(입고)가 불가하니 쿠팡 Wing에서 사유를 확인하세요. "
+            "이 상품은 확정 수량을 넣을 수 없고 저장·쿠팡 양식에서 제외됩니다."
+        )
+        _bd = _blk[["coupang_option_id", "product_name", "coupang_avail", "sales_30d",
+                    "days_until_stockout"]].copy()
+        _bd.columns = ["옵션ID", "상품명", "쿠팡가용", "30일판매", "소진예상(일)"]
+        st.dataframe(_bd, width="stretch", hide_index=True)
+
     col_f1, col_f2 = st.columns([2, 1])
     with col_f1:
         search = st.text_input(
@@ -1025,11 +1061,11 @@ def render(brand: str):
             help="여러 개 쉼표/공백 구분. 예: '비타민, 94917143993'",
         )
     with col_f2:
-        status_options = ["🚨 긴급", "⚠️ 보충", "✅ 안정", "❄️ 과잉", "⏸ 무판매"]
+        status_options = ["🚨 긴급", "⚠️ 보충", "✅ 안정", "❄️ 과잉", "⏸ 무판매", BLOCKED_BADGE]
         status_filter = st.multiselect(
             "상태 필터",
             options=status_options,
-            default=["🚨 긴급", "⚠️ 보충"],
+            default=["🚨 긴급", "⚠️ 보충", BLOCKED_BADGE],
             key=f"rg_{brand}_status_filter",
         )
 
@@ -1144,7 +1180,7 @@ def render(brand: str):
         column_config={
             "urgency": st.column_config.TextColumn(
                 "상태", width="small", pinned=True,
-                help="🚨 긴급 · ⚠️ 보충 · ✅ 안정 · ❄️ 과잉 · ⏸ 무판매",
+                help="🚨 긴급 · ⚠️ 보충 · ✅ 안정 · ❄️ 과잉 · ⏸ 무판매 · ⛔ 입고불가(입고생성 양식에 없음)",
             ),
             "coupang_option_id": st.column_config.NumberColumn(
                 "옵션ID", format="%d", width="small", pinned=True,
@@ -1190,10 +1226,17 @@ def render(brand: str):
         },
     )
 
-    # 편집본 → session_state 반영
+    # 편집본 → session_state 반영 (입고불가 행은 입력 무시 → 항상 0)
     changed = False
+    _blocked_opts = {int(x) for x in allocated_df.loc[allocated_df["tpl_blocked"], "coupang_option_id"]}
+    _blk_edit = [int(r["coupang_option_id"]) for _, r in edited.iterrows()
+                 if int(r["coupang_option_id"]) in _blocked_opts and (ni(r.get("inbound_final")) or 0) > 0]
+    if _blk_edit:
+        st.warning(f"⛔ 입고불가 상품은 확정 수량을 넣을 수 없습니다 (무시됨): {', '.join(map(str, _blk_edit))}")
     for _, erow in edited.iterrows():
         opt = int(erow["coupang_option_id"])
+        if opt in _blocked_opts:
+            continue
         raw_val = erow.get("inbound_final")
         if raw_val is None or (isinstance(raw_val, float) and pd.isna(raw_val)):
             if opt in st.session_state[_session_key]:
@@ -1451,6 +1494,9 @@ def render(brand: str):
                 opt = int(erow["coupang_option_id"])
                 mask = save_df["coupang_option_id"] == opt
                 save_df.loc[mask, "inbound_final"] = ni(erow["inbound_final"]) or 0
+
+            # 입고불가(입고생성 양식에 없음) 행은 저장·쿠팡 양식에서 제외 (종전과 동일 — 원래 리스트에 없던 행)
+            save_df = save_df[~save_df["tpl_blocked"].astype(bool)]
 
             # 소비기한 특정 불가 SKU 는 이번 확정에서 제외 (plan/쿠팡양식에 미포함)
             if excluded_opt_ids:
