@@ -198,15 +198,30 @@ def _render_cards(s):
             st.caption('조회 실패')
 
 
+def _demo_summary() -> Dict:
+    """강조 확인용 예시 숫자 (임시 — 확인 후 스위치와 함께 제거)."""
+    from utils.timezone import kst_now
+    o = {'wait': {'KR': 1, 'JP': 1}, 'new': {'KR': 2, 'JP': 3}, 'ready': {'KR': 1, 'JP': 2},
+         'due_today': {'KR': 1, 'JP': 1}, 'overdue': {'KR': 0, 'JP': 0}}
+    c = {('cancel', 'open'): 1, ('return', 'open'): 0, ('exchange', 'open'): 0,
+         ('cancel', 'done'): 4, ('return', 'done'): 1, ('exchange', 'done'): 0}
+    return {'at': kst_now().replace(tzinfo=None), 'errors': [], 'orders': o, 'claims': c,
+            'inq': {'unanswered': 2, 'in_progress': 1, 'oldest_h': 20, 'warn': 1}}
+
+
 def render():
     """통합 채널 상단 '요약' 섹션 — QSM 홈 요약판 형태(3칸 카드)."""
-    h1, h2, h3 = st.columns([4, 1.2, 0.5])
+    h1, h4, h2, h3 = st.columns([3, 1.3, 1.2, 0.5])
     h1.markdown("##### 요약")
+    demo = h4.toggle("예시 숫자로 보기", key="q10u_sum_demo", help="강조 표시 확인용 임시 스위치 (실제 QSM 값 아님)")
     if h3.button("🔄", key="q10u_sum_refresh", help="QSM 다시 조회 (평소 5분마다 갱신)"):
         collect_summary.clear()
-    with st.spinner("QSM 현황 조회 중..."):
-        s = collect_summary()
-    h2.caption(f"QSM 기준 {s['at']:%m-%d %H:%M}")
+    if demo:
+        s = _demo_summary()
+    else:
+        with st.spinner("QSM 현황 조회 중..."):
+            s = collect_summary()
+    h2.caption(("⚠️ 예시 숫자 " if demo else "QSM 기준 ") + f"{s['at']:%m-%d %H:%M}")
     for e in s['errors']:
         st.warning(f"⚠️ {e}")
     _render_cards(s)
