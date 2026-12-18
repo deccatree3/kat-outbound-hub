@@ -46,7 +46,20 @@ def ship_deadline(payment_dt: _dt.datetime, hol=None) -> _dt.date:
     return d
 
 
-def _parse(s, fmts=('%Y-%m-%d %H:%M:%S', '%Y%m%d%H%M%S', '%Y-%m-%d %H:%M')):
+def ship_delay(payment_dt, shipped_dt=None, today=None, hol=None):
+    """(발송기한, 발송지연일, 미발송여부). 지연일 = 송장 등록일 − 발송기한(달력일, 0 이상).
+    송장 없이 기한이 지났으면 오늘 − 발송기한(진행 중 지연). 큐텐 '발송지연' 목록 14건과 같은 셈
+    (단 금요일 결제 2건은 큐텐이 하루 더 준 것으로 보임 — 상품 설정 변경 추정, 미확인)."""
+    if not payment_dt:
+        return None, None, False
+    dl = ship_deadline(payment_dt, hol)
+    if shipped_dt:
+        return dl, max(0, (shipped_dt.date() - dl).days), False
+    today = today or _dt.date.today()
+    return dl, max(0, (today - dl).days), True
+
+
+def _parse(s,fmts=('%Y-%m-%d %H:%M:%S', '%Y%m%d%H%M%S', '%Y-%m-%d %H:%M')):
     s = str(s or '').strip()
     for f in fmts:
         try:
@@ -197,29 +210,15 @@ def _render_cards(s):
             st.caption('조회 실패')
 
 
-def _demo_summary() -> Dict:
-    """강조 확인용 예시 숫자 (임시 — 확인 후 스위치와 함께 제거)."""
-    from utils.timezone import kst_now
-    o = {'wait': {'KR': 1, 'JP': 1}, 'new': {'KR': 2, 'JP': 3}, 'ready': {'KR': 1, 'JP': 2},
-         'due_today': {'KR': 1, 'JP': 1}, 'overdue': {'KR': 0, 'JP': 0}}
-    c = {'cancel': 1, 'return': 0, 'exchange': 0}
-    return {'at': kst_now().replace(tzinfo=None), 'errors': [], 'orders': o, 'claims': c,
-            'inq': {'unanswered': 2, 'oldest_h': 20, 'warn': 1}}
-
-
 def render():
     """통합 채널 상단 '요약' 섹션 — QSM 홈 요약판 형태(3칸 카드)."""
-    h1, h4, h2, h3 = st.columns([3, 1.3, 1.2, 0.5])
+    h1, h2, h3 = st.columns([4, 1.2, 0.5])
     section_title(h1, "요약")
-    demo = h4.toggle("예시 숫자로 보기", key="q10u_sum_demo", help="강조 표시 확인용 임시 스위치 (실제 QSM 값 아님)")
     if h3.button("🔄", key="q10u_sum_refresh", help="QSM 다시 조회 (평소 5분마다 갱신)"):
         collect_summary.clear()
-    if demo:
-        s = _demo_summary()
-    else:
-        with st.spinner("QSM 현황 조회 중..."):
-            s = collect_summary()
-    h2.caption(("⚠️ 예시 숫자 " if demo else "QSM 기준 ") + f"{s['at']:%m-%d %H:%M}")
+    with st.spinner("QSM 현황 조회 중..."):
+        s = collect_summary()
+    h2.caption(f"QSM 기준 {s['at']:%m-%d %H:%M}")
     section_rule()
     for e in s['errors']:
         st.warning(f"⚠️ {e}")

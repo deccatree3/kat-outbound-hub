@@ -163,6 +163,9 @@ def _status(r):
 
 
 def detail_frame(data: Dict, days: int, route: str, statuses: List[str]) -> pd.DataFrame:
+    from channels.cachers_qoo10.summary import ship_delay, _jp_holidays
+    from utils.timezone import kst_today
+    hol, today = _jp_holidays(), kst_today()
     cut = _cutoff(days)
     f = lambda t: t.strftime('%Y-%m-%d %H:%M') if t else ''
     out = []
@@ -174,8 +177,11 @@ def detail_frame(data: Dict, days: int, route: str, statuses: List[str]) -> pd.D
         s = _status(r)
         if statuses and s not in statuses:
             continue
+        dl, late, pending = (None, None, False) if s == '취소' else ship_delay(r['paid'], r['shipped'], today, hol)
         out.append({'결제일': f(r['paid']), '주문일': f(r['ordered']), '주문번호': r['order_no'],
                     '장바구니': r['pack_no'], '출고처': ROUTE_LABEL[r['route']], '상태': s,
+                    '발송기한': dl.isoformat() if dl else '',
+                    '발송지연일': (f"{late}일" + (' (미발송)' if pending else '')) if late else '',
                     '출고지시': f(r['dispatched']), '배송중': f(r['shipped']), '배송완료': f(r['delivered']),
                     '취소': f(r['cancelled']), '상품명': r['product'], '옵션': r['option'], '수량': r['qty'],
                     '택배사': r['carrier'], '송장번호': r['waybill']})

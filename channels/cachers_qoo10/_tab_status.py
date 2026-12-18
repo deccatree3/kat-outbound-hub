@@ -13,7 +13,7 @@ ALL_STATUS = STAT_COLS
 LIVE_VIEW = True   # ⏳ 임시(2026-12-18): 일별 현황·세부 주문내역을 QSM·KSE 실시간 조회로 — 확인 후 롤백
 
 
-DETAIL_COLS = ['주문수집일', '주문일', '주문번호', '장바구니', '출고처', '상태', 'QSM 배송준비', '출고지시', '배송중',
+DETAIL_COLS = ['주문수집일', '주문일', '주문번호', '장바구니', '출고처', '상태', '발송기한', '발송지연일', 'QSM 배송준비', '출고지시', '배송중',
                '배송완료', '상품명', '옵션', '수량', '택배사', '분류', '송장번호', '비고', '최근 오류']
 _TS_COLS = ('주문수집일', '주문일', '출고지시', '배송중', '배송완료')
 
@@ -29,6 +29,21 @@ def to_frame(rows):
     df['QSM 배송준비'] = [{'ready': '✅ 완료', 'overdue': '⚠️ 기한경과(전환 안 함)'}.get(ready_state(r), '❌ 미완료')
                         for r in rows]
     # 송장번호: 큐텐에 등록한 값 우선, 없으면 국내 KSE 접수번호(K…) — 국내는 접수번호가 곧 송장번호
+    # 발송기한·발송지연일 (결제일 기준, raw_json 있을 때만)
+    from channels.cachers_qoo10.summary import ship_delay, _jp_holidays, _parse
+    from utils.timezone import kst_today
+    hol, today = _jp_holidays(), kst_today()
+    dls, lates = [], []
+    for r in rows:
+        raw = r.get('raw_json') or {}
+        pay = _parse(raw.get('PaymentDate')) if isinstance(raw, dict) else None
+        shipped = r.get('shipped_at') or _parse(raw.get('ShippingDate') if isinstance(raw, dict) else None)
+        if r.get('status') == L.CANCELLED or not pay:
+            dls.append(''); lates.append(''); continue
+        dl, late, pending = ship_delay(pay, shipped, today, hol)
+        dls.append(dl.isoformat())
+        lates.append((f"{late}일" + (' (미발송)' if pending else '')) if late else '')
+    df['발송기한'], df['발송지연일'] = dls, lates
     df['송장번호'] = df['waybill'].where(df['waybill'].notna() & (df['waybill'] != ''), df['kse_k_no'])
     df = df.rename(columns={
         'order_no': '주문번호', 'pack_no': '장바구니', 'carrier': '택배사',
@@ -143,7 +158,7 @@ def render():
     days = int(f3.number_input("기간 (최근 N일)", min_value=1, max_value=365, value=30,
                                key="q10u_st_days"))
     rows = L.list_orders(route={'국내': 'KR', '일본': 'JP'}.get(route), statuses=statuses or None,
-                         days=days, limit=3000)
+                         days=days, limit=3000, include_raw=True)
     df = to_frame(rows)
     st.dataframe(df, hide_index=True, width="stretch")
     st.caption(f"{len(df)}건")
