@@ -12,7 +12,7 @@ KSE OMS 가 주는 쉽먼트 라벨(예: 261202_1차_KSE쉽먼트라벨.pdf, mPD
 
 label dict 키:
   order_no, pack_no, box_seq('1/1'), date('2026-12-02'), lane('L3'), k_no('K...'),
-  items=[{'name','option','qty'}], shipper('KATCHERS' — 규격상 영문/일본어), region('E')
+  items=[{'name','option','qty'}], shipper('캐처스' — KSE OMS 실서버 라벨과 동일 표기), region('E')
 """
 import io
 import os
@@ -138,7 +138,7 @@ def build_shipment_label_pdf(labels: List[dict], font_path: Optional[str] = None
             c.setLineWidth(0.8)
             c.line(17.0, ry(107.7 + off), 385.5, ry(107.7 + off))
 
-        txt(17.0, 263.2, 9, cjk, str(lb.get('shipper') or 'KATCHERS'), stroke=bs)
+        txt(17.0, 263.2, 9, cjk, str(lb.get('shipper') or '캐처스'), stroke=bs)
         txt(212.6, 274.8, 9, 'Helvetica', box_seq)
         txt(323.7, 268.8, 11, 'Helvetica', str(lb.get('region', '')))
         c.setLineWidth(0.8)
