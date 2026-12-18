@@ -14,6 +14,8 @@ from typing import Dict, List
 
 import streamlit as st
 
+from channels.cachers_qoo10._ui import section_title, section_rule
+
 INQ_WARN_HOURS = 18          # 미답변 문의 경고 (큐텐 24시간 기한)
 CLAIM_DAYS = 14
 INQ_DAYS = 30
@@ -212,7 +214,7 @@ def _demo_summary() -> Dict:
 def render():
     """통합 채널 상단 '요약' 섹션 — QSM 홈 요약판 형태(3칸 카드)."""
     h1, h4, h2, h3 = st.columns([3, 1.3, 1.2, 0.5])
-    h1.markdown("##### 요약")
+    section_title(h1, "요약")
     demo = h4.toggle("예시 숫자로 보기", key="q10u_sum_demo", help="강조 표시 확인용 임시 스위치 (실제 QSM 값 아님)")
     if h3.button("🔄", key="q10u_sum_refresh", help="QSM 다시 조회 (평소 5분마다 갱신)"):
         collect_summary.clear()
@@ -222,6 +224,7 @@ def render():
         with st.spinner("QSM 현황 조회 중..."):
             s = collect_summary()
     h2.caption(("⚠️ 예시 숫자 " if demo else "QSM 기준 ") + f"{s['at']:%m-%d %H:%M}")
+    section_rule()
     for e in s['errors']:
         st.warning(f"⚠️ {e}")
     _render_cards(s)

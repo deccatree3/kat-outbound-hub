@@ -5,6 +5,7 @@ import pandas as pd
 import streamlit as st
 
 from channels.cachers_qoo10 import kr_outputs as KO
+from channels.cachers_qoo10._ui import section
 from db import qoo10_ledger as L
 from qoo10 import kse_kr_client as kse
 from utils.timezone import kst_now, kst_today
@@ -20,7 +21,7 @@ def _recent_dispatched_raw(hours: int = 24):
 
 
 def _section_create(rows):
-    st.markdown("##### 1) KSE 배송접수 (송장번호 발급)")
+    section("1) KSE 배송접수 (송장번호 발급)")
     if not rows:
         st.caption("접수 대기 중인 국내 주문이 없습니다. (📊 주문현황 탭에서 주문수집 후 표시)")
         return
@@ -124,7 +125,7 @@ def _send_waybills(order_nos, server_ref):
 
 
 def _section_outputs():
-    st.markdown("##### 2) 물류센터 전달 파일")
+    section("2) 물류센터 전달 파일")
     c1, c2, c3 = st.columns(3)
     day = c1.date_input("출고지시일", value=kst_today(), key="q10u_kr_day")
     seq = c2.number_input("차수", min_value=1, max_value=20, value=1, key="q10u_kr_seq")

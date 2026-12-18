@@ -17,6 +17,8 @@ from typing import Dict, List
 import pandas as pd
 import streamlit as st
 
+from channels.cachers_qoo10._ui import section, section_title, section_rule
+
 ROUTE_LABEL = {'KR': '국내', 'JP': '일본'}
 
 
@@ -185,11 +187,12 @@ def render():
     st.info("⏳ **임시 실시간 보기** — 새 API ID 전까지 QSM·KSE 를 직접 읽어 보여줍니다(저장 안 함). "
             "수집날짜=결제일, 출고지시=KSE 업로드/접수일 기준.")
     h1, h2, h3 = st.columns([4, 1, 0.4])
-    h1.markdown("##### 일별 현황")
+    section_title(h1, "일별 현황")
     stat_days = int(h2.number_input("기간 (최근 N일)", min_value=1, max_value=89, value=30,
                                     key="q10u_live_stat_days"))
     if h3.button("🔄", key="q10u_live_refresh", help="QSM·KSE 다시 조회 (평소 5분 캐시)"):
         live_orders.clear()
+    section_rule()
     days_needed = max(stat_days, int(st.session_state.get('q10u_live_st_days', 30)))
     with st.spinner("QSM·KSE 조회 중..."):
         data = live_orders(days_needed)
@@ -197,7 +200,7 @@ def render():
         st.warning(f"⚠️ {e}")
     st.dataframe(stats_frame(data, stat_days), hide_index=True, width="stretch")
 
-    st.markdown("##### 세부 주문내역")
+    section("세부 주문내역")
     f1, f2, f3 = st.columns([1, 3, 1])
     route = f1.selectbox("출고처", ['전체', '국내', '일본'], key="q10u_live_route")
     statuses = f2.multiselect("상태", STATUS_ORDER, default=STATUS_ORDER, key="q10u_live_status")

@@ -3,6 +3,7 @@ import pandas as pd
 import streamlit as st
 
 from db import qoo10_ledger as L
+from channels.cachers_qoo10._ui import section, section_title, section_rule
 
 ROUTE_LABEL = {'KR': '국내', 'JP': '일본', 'UNKNOWN': '미정'}
 FLAG_LABEL = {'MATCH': '일치', 'MISMATCH': '경로불일치', 'NEED_MAPPING': 'SKU매핑필요',
@@ -99,7 +100,7 @@ def _hold_section():
     held = L.list_orders(statuses=[L.HOLD], include_raw=True, limit=2000)
     if not held:
         return
-    st.markdown(f"##### ⚠️ 보류 {len(held)}건")
+    section(f"⚠️ 보류 {len(held)}건")
     need_map = [r for r in held if r.get('class_flag') == 'NEED_MAPPING' and r.get('raw_json')]
     other = [r for r in held if r not in need_map]
     if other:
@@ -128,12 +129,13 @@ def render():
         return
 
     h1, h2 = st.columns([4, 1])
-    h1.markdown("##### 일별 현황")
+    section_title(h1, "일별 현황")
     stat_days = int(h2.number_input("기간 (최근 N일)", min_value=1, max_value=365, value=30,
                                     key="q10u_stat_days"))
+    section_rule()
     _stats_table(stat_days)
 
-    st.markdown("##### 세부 주문내역")
+    section("세부 주문내역")
     f1, f2, f3 = st.columns([1, 3, 1])
     route = f1.selectbox("출고처", ['전체', '국내', '일본'], key="q10u_st_route")
     statuses = f2.multiselect("상태", ALL_STATUS, default=ALL_STATUS,
