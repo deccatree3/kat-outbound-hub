@@ -13,9 +13,16 @@ def section(title: str):
         unsafe_allow_html=True)
 
 
-def tool_row():
-    """밑줄 아래 도구 줄(가로 배치, 아래 정렬)."""
-    return st.container(horizontal=True, vertical_alignment="bottom", gap="small")
+def tool_row(align: str = "bottom"):
+    """밑줄 아래 도구 줄(가로 배치). align: 'bottom'(입력칸+버튼) / 'center'(아이콘+글자)."""
+    return st.container(horizontal=True, vertical_alignment=align, gap="small")
+
+
+def status_text(text: str, target=None):
+    """새로고침 옆 상태 글자 — 버튼과 같은 40px 줄 높이로 가운데 정렬(캡션과 같은 14px·흐림 0.6)."""
+    (target or st).markdown(
+        f"<div style='height:40px;line-height:40px;font-size:14px;opacity:.6;white-space:nowrap;margin:0'>{text}</div>",
+        unsafe_allow_html=True)
 
 
 def refresh_button(key: str, help: str = "다시 조회", on_click=None) -> bool:
