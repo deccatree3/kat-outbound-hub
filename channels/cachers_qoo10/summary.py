@@ -4,8 +4,9 @@
   주문/배송  결제대기(QSM 상태1) · 신규주문(2) · 배송준비(3) — 국내/일본 분리
              발송기한: 결제일(일본 비영업일이면 다음 영업일) +1 일본 영업일. 그날까지 QSM 송장이 없으면 큐텐 '발송지연'.
              → 상태 2·3 주문 중 기한 오늘 / 기한 경과
-  클레임     최근 14일 QSM 클레임(GetClaimInfo_V3) — claimStatus 문구로 취소/반품/교환 × 요청·진행/완료
-  고객문의   CSCenter.GetInquiryMessage S1 미답변 · S2 답변중 (최근 30일), 미답변은 문의 후 경과시간(24h 기한)
+  클레임     현재 요청·진행 중인 취소/반품/교환(완료 제외) — GetClaimInfo_V3, 조회기간 89일(API 한도)
+  고객문의   현재 미답변(S1) — CSCenter.GetInquiryMessage, 문의 후 경과시간(24h 기한)
+  ※ QSM API 는 조회기간이 필수라 '현재 기준'을 최근 89일로 덮는다.
 
 화면: 3칸 카드(시안 A 채택, 2026-12-18). 0 이 아닌 항목은 줄 강조 + 숫자 배지.
 """
@@ -17,8 +18,7 @@ import streamlit as st
 from channels.cachers_qoo10._ui import section_title, section_rule
 
 INQ_WARN_HOURS = 18          # 미답변 문의 경고 (큐텐 24시간 기한)
-CLAIM_DAYS = 14
-INQ_DAYS = 30
+LOOKBACK = 89               # QSM 조회기간 필수(클레임 최대 90일 미만) → '현재 열려 있는 건'을 넉넉히 덮는 기간
 
 
 # ── 발송기한 (순수 함수) ───────────────────────────────────────────
@@ -75,7 +75,7 @@ def _inquiries(status: str) -> List[dict]:
     from qoo10 import api_client as qapi
     from utils.timezone import kst_today
     e = kst_today() + _dt.timedelta(days=1)
-    s = e - _dt.timedelta(days=INQ_DAYS)
+    s = e - _dt.timedelta(days=LOOKBACK)
     r = requests.get(qapi.BASE_URL, params={
         'v': '1.0', 'returnType': 'json', 'method': 'CSCenter.GetInquiryMessage', 'key': qapi.get_sak(),
         'search_start_dt': s.strftime('%Y%m%d'), 'search_end_dt': e.strftime('%Y%m%d'), 'proc_status': status,
@@ -100,7 +100,7 @@ def collect_summary() -> Dict:
         hol = _jp_holidays()
         o = {k: {KR: 0, JP: 0} for k in ('wait', 'new', 'ready', 'due_today', 'overdue')}
         for stat, key in (('1', 'wait'), ('2', 'new'), ('3', 'ready')):
-            for r in fetch_qsm_orders(days=30, stats=(stat,)):
+            for r in fetch_qsm_orders(days=LOOKBACK, stats=(stat,)):
                 route = carrier_route(r.get('DeliveryCompany') or '')
                 route = route if route in (KR, JP) else JP
                 o[key][route] += 1
@@ -119,24 +119,24 @@ def collect_summary() -> Dict:
     # 클레임
     try:
         from channels.cachers_qoo10.qsm_sync import fetch_claims
-        c = {(k, s): 0 for k in ('cancel', 'return', 'exchange') for s in ('open', 'done')}
-        for cl in fetch_claims(days=CLAIM_DAYS, stats=tuple(str(i) for i in range(1, 10))):
+        c = {k: 0 for k in ('cancel', 'return', 'exchange')}   # 현재 요청·진행 중인 것만(완료 제외)
+        for cl in fetch_claims(days=LOOKBACK, stats=tuple(str(i) for i in range(1, 10))):
             b = claim_bucket(cl.get('claimStatus'))
-            if b:
-                c[b] += 1
+            if b and b[1] == 'open':
+                c[b[0]] += 1
         out['claims'] = c
     except Exception as ex:
         out['errors'].append(f'클레임 조회: {ex}')
 
     # 고객문의
     try:
-        s1, s2 = _inquiries('S1'), _inquiries('S2')
+        s1 = _inquiries('S1')
         ages = []
         for q in s1:
             t = _parse(q.get('INQ_DT'))
             if t:
                 ages.append((now - t).total_seconds() / 3600)
-        out['inq'] = {'unanswered': len(s1), 'in_progress': len(s2),
+        out['inq'] = {'unanswered': len(s1),
                       'oldest_h': max(ages) if ages else 0,
                       'warn': sum(1 for a in ages if a >= INQ_WARN_HOURS)}
     except Exception as ex:
@@ -180,19 +180,16 @@ def _render_cards(s):
         else:
             st.caption('조회 실패')
     with cols[1].container(border=True):
-        st.markdown(f"**클레임** <span style='color:#8b8d98;font-size:0.8em'>최근 {CLAIM_DAYS}일</span>",
-                    unsafe_allow_html=True)
+        st.markdown("**클레임**")
         if c:
-            st.markdown(_sub('요청·진행') + _row('취소', c[('cancel', 'open')], True)
-                        + _row('반품', c[('return', 'open')], True) + _row('교환', c[('exchange', 'open')], True)
-                        + _sub('완료') + _row('취소', c[('cancel', 'done')]) + _row('반품', c[('return', 'done')])
-                        + _row('교환', c[('exchange', 'done')]), unsafe_allow_html=True)
+            st.markdown(_row('취소요청', c['cancel'], True) + _row('반품요청', c['return'], True)
+                        + _row('교환요청', c['exchange'], True), unsafe_allow_html=True)
         else:
             st.caption('조회 실패')
     with cols[2].container(border=True):
         st.markdown("**고객 문의**")
         if q:
-            st.markdown(_row('미답변', q['unanswered'], True) + _row('답변중', q['in_progress'])
+            st.markdown(_row('미답변', q['unanswered'], True)
                         + _row(f'{INQ_WARN_HOURS}시간 넘은 미답변', q['warn'], True), unsafe_allow_html=True)
             if q['unanswered']:
                 st.caption(f"가장 오래된 미답변 {q['oldest_h']:.0f}시간 경과 (24시간 기한)")
@@ -205,10 +202,9 @@ def _demo_summary() -> Dict:
     from utils.timezone import kst_now
     o = {'wait': {'KR': 1, 'JP': 1}, 'new': {'KR': 2, 'JP': 3}, 'ready': {'KR': 1, 'JP': 2},
          'due_today': {'KR': 1, 'JP': 1}, 'overdue': {'KR': 0, 'JP': 0}}
-    c = {('cancel', 'open'): 1, ('return', 'open'): 0, ('exchange', 'open'): 0,
-         ('cancel', 'done'): 4, ('return', 'done'): 1, ('exchange', 'done'): 0}
+    c = {'cancel': 1, 'return': 0, 'exchange': 0}
     return {'at': kst_now().replace(tzinfo=None), 'errors': [], 'orders': o, 'claims': c,
-            'inq': {'unanswered': 2, 'in_progress': 1, 'oldest_h': 20, 'warn': 1}}
+            'inq': {'unanswered': 2, 'oldest_h': 20, 'warn': 1}}
 
 
 def render():
