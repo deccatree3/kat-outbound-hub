@@ -7,7 +7,7 @@
   클레임     최근 14일 QSM 클레임(GetClaimInfo_V3) — claimStatus 문구로 취소/반품/교환 × 요청·진행/완료
   고객문의   CSCenter.GetInquiryMessage S1 미답변 · S2 답변중 (최근 30일), 미답변은 문의 후 경과시간(24h 기한)
 
-시안 A~D 를 골라 볼 수 있게 렌더(채택 후 하나만 남김).
+화면: 3칸 카드(시안 A 채택, 2026-12-18). 0 이 아닌 항목은 줄 강조 + 숫자 배지.
 """
 import datetime as _dt
 from typing import Dict, List
@@ -148,34 +148,17 @@ def _sum2(d):
     return sum(d.values()) if d else 0
 
 
-def _todo(s) -> List[tuple]:
-    """(레벨, 문구) — 0 이 아닌 할 일만, 급한 순."""
-    items = []
-    o, c, q = s.get('orders'), s.get('claims'), s.get('inq')
-    if o:
-        if _sum2(o['overdue']):
-            items.append(('red', f"발송기한 경과 {_sum2(o['overdue'])}건 (국내 {o['overdue']['KR']} · 일본 {o['overdue']['JP']})"))
-        if _sum2(o['due_today']):
-            items.append(('red', f"발송기한 오늘 {_sum2(o['due_today'])}건 (국내 {o['due_today']['KR']} · 일본 {o['due_today']['JP']})"))
-    if q and q['unanswered']:
-        lv = 'red' if q['warn'] else 'yellow'
-        items.append((lv, f"미답변 문의 {q['unanswered']}건 (가장 오래된 것 {q['oldest_h']:.0f}시간 경과 · 24시간 기한)"))
-    if c:
-        opens = c[('cancel', 'open')] + c[('return', 'open')] + c[('exchange', 'open')]
-        if opens:
-            items.append(('red', f"클레임 처리 필요 {opens}건 (취소 {c[('cancel', 'open')]} · 반품 {c[('return', 'open')]} · 교환 {c[('exchange', 'open')]})"))
-    if o and _sum2(o['new']):
-        items.append(('yellow', f"신규주문 {_sum2(o['new'])}건 (국내 {o['new']['KR']} · 일본 {o['new']['JP']})"))
-    return items
-
-
-_DOT = {'red': '🔴', 'yellow': '🟡'}
-
-
 def _row(label, val, alert=False):
-    color = '#e5484d' if (alert and val) else ('#5b5bd6' if val else '#8b8d98')
-    return (f"<div style='display:flex;justify-content:space-between;padding:3px 0'>"
-            f"<span>{label}</span><b style='color:{color}'>{val}</b></div>")
+    """0 이면 흐리게, 0 이 아니면 줄 전체 강조(경고 항목=빨강, 그 외=파랑) + 숫자 배지."""
+    if not val:
+        return (f"<div style='display:flex;justify-content:space-between;padding:4px 6px;color:#9a9ba3'>"
+                f"<span>{label}</span><span>0</span></div>")
+    fg, bg = ('#d93036', '#feecec') if alert else ('#3e63dd', '#edf1fe')
+    return (f"<div style='display:flex;justify-content:space-between;align-items:center;padding:4px 6px;"
+            f"margin:2px 0;border-radius:6px;background:{bg};border-left:4px solid {fg}'>"
+            f"<b style='color:{fg}'>{label}</b>"
+            f"<span style='background:{fg};color:#fff;font-weight:700;border-radius:10px;padding:0 9px;"
+            f"min-width:22px;text-align:center'>{val}</span></div>")
 
 
 def _sub(title):
@@ -215,51 +198,15 @@ def _render_cards(s):
             st.caption('조회 실패')
 
 
-def _render_todo(s):
-    items = _todo(s)
-    if not items:
-        st.success("🟢 지금 처리할 일 없음 (발송기한·미답변 문의·클레임 모두 0)")
-        return
-    for lv, msg in items:
-        (st.error if lv == 'red' else st.warning)(f"{_DOT[lv]} {msg}")
-
-
-def _render_split(s):
-    import pandas as pd
-    o, c, q = s.get('orders'), s.get('claims'), s.get('inq')
-    if o:
-        rows = [('결제대기', 'wait'), ('신규주문', 'new'), ('배송준비', 'ready'),
-                ('발송기한 오늘', 'due_today'), ('발송기한 경과', 'overdue')]
-        st.dataframe(pd.DataFrame([{'구분': lab, '국내': o[k]['KR'], '일본': o[k]['JP']} for lab, k in rows]),
-                     hide_index=True, width="content")
-    parts = []
-    if c:
-        parts.append(f"취소요청 {c[('cancel', 'open')]} · 반품요청 {c[('return', 'open')]} · 교환요청 {c[('exchange', 'open')]}")
-    if q:
-        parts.append(f"미답변 문의 {q['unanswered']} · 답변중 {q['in_progress']}")
-    if parts:
-        st.caption('공통 — ' + ' · '.join(parts))
-
-
 def render():
-    c1, c2, c3 = st.columns([3, 1.2, 0.8])
-    variant = c1.radio("요약 시안", ["A. 3칸 카드", "B. 오늘 할 일", "C. 국내/일본 표", "D. 할 일 + 카드"],
-                       index=3, horizontal=True, key="q10u_sum_variant",
-                       help="시안 비교용 — 하나 고르면 그것만 남깁니다.")
-    if c3.button("🔄", key="q10u_sum_refresh", help="QSM 다시 조회 (평소 5분마다 갱신)"):
+    """통합 채널 상단 '요약' 섹션 — QSM 홈 요약판 형태(3칸 카드)."""
+    h1, h2, h3 = st.columns([4, 1.2, 0.5])
+    h1.markdown("##### 요약")
+    if h3.button("🔄", key="q10u_sum_refresh", help="QSM 다시 조회 (평소 5분마다 갱신)"):
         collect_summary.clear()
     with st.spinner("QSM 현황 조회 중..."):
         s = collect_summary()
-    c2.caption(f"기준 {s['at']:%m-%d %H:%M}")
+    h2.caption(f"QSM 기준 {s['at']:%m-%d %H:%M}")
     for e in s['errors']:
         st.warning(f"⚠️ {e}")
-    if variant.startswith('A'):
-        _render_cards(s)
-    elif variant.startswith('B'):
-        _render_todo(s)
-    elif variant.startswith('C'):
-        _render_split(s)
-    else:
-        _render_todo(s)
-        with st.expander("전체 현황", expanded=False):
-            _render_cards(s)
+    _render_cards(s)

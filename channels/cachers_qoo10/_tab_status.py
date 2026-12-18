@@ -43,13 +43,13 @@ def to_frame(rows):
 def _collect_bar():
     from qoo10 import api_client as qapi
     reissued = qapi.is_reissued_key()
-    if not reissued:
-        st.error("큐텐 API 가 재발급된 새 API ID 가 아닙니다. 통합 채널은 새 API ID 로만 운영합니다 — "
-                 "사이드바 Qoo10 자격증명에 새 API ID 를 등록하면 주문수집이 열립니다.")
+    # 새 API ID 전에는 버튼만 잠금(안내는 도움말로 — 상단 경고 배너는 사용자 요청으로 제거 2026-12-18)
     c2, _ = st.columns([2, 3])
     if c2.button("🔄 주문수집 (QSM)", type="primary", width="stretch", key="q10u_col_fetch",
                  disabled=not (qapi.has_credentials() and reissued),
-                 help="QSM 신규주문을 전부 가져와 국내/일본 판정 후 저장하고, QSM 을 배송준비로 바꿉니다."):
+                 help=("QSM 신규주문을 전부 가져와 국내/일본 판정 후 저장하고, QSM 을 배송준비로 바꿉니다."
+                       if reissued else
+                       "새 큐텐 API ID 등록 후 열립니다 (사이드바 Qoo10 자격증명).")):
         from channels.cachers_qoo10.collect import collect_and_save
         with st.spinner("QSM 조회·저장 중..."):
             try:
@@ -125,7 +125,7 @@ def render():
                                     key="q10u_stat_days"))
     _stats_table(stat_days)
 
-    st.markdown("##### 세부 주문내역 (주문번호 단위)")
+    st.markdown("##### 세부 주문내역")
     f1, f2, f3 = st.columns([1, 3, 1])
     route = f1.selectbox("출고처", ['전체', '국내', '일본'], key="q10u_st_route")
     statuses = f2.multiselect("상태", ALL_STATUS, default=ALL_STATUS,
