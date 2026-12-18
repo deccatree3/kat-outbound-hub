@@ -199,8 +199,9 @@ def build_package(order_rows: List[dict], weight_kg: float = DEFAULT_WEIGHT_KG) 
     goods = []
     for o in order_rows:
         qty = int(_num(o.get('orderQty'), 1) or 1)
-        settle = _num(o.get('SettlePrice'))
-        unit = round(settle / qty, 2) if settle > 0 else _num(o.get('orderPrice'))
+        # 단가 = 할인 전 주문금액 기준 (KSE OMS '주문서 가져오기'와 동일, 2026-12-18 실서버 대조: 3480 vs 정산가 3132)
+        total = _num(o.get('total'))
+        unit = round(total / qty, 2) if total > 0 else _num(o.get('orderPrice'))
         item_code = str(o.get('itemCode') or '').strip()
         goods.append({
             'GoodsOrderNo': str(o.get('orderNo') or ''),
@@ -225,7 +226,9 @@ def build_package(order_rows: List[dict], weight_kg: float = DEFAULT_WEIGHT_KG) 
         'ReceiverName': (h.get('receiver') or '').strip(),
         'ReceiverNameYomigana': (h.get('receiver_gata') or '').strip(),
         'ReceiverTelNo': _tel(h.get('receiverMobile') or h.get('receiverTel') or ''),
-        'ReceiverTelNo2': _tel(h.get('receiverTel') or '') if h.get('receiverMobile') else '',
+        # KSE OMS 는 전화가 비면 휴대폰을 전화2에도 넣음(실서버 대조) → 동일하게
+        'ReceiverTelNo2': (_tel(h.get('receiverTel') or '') or _tel(h.get('receiverMobile') or ''))
+                          if h.get('receiverMobile') else '',
         'ReceiverZipCode': _zip(h.get('zipCode') or ''),
         'ReceiverFullAddr': addr,
         'RealWeight': float(weight_kg),
