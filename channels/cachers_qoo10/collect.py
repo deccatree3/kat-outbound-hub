@@ -5,9 +5,13 @@
 (SetSellerCheckYN_V2, 발송예정일 = 수집일). 전환 실패 건은 신규주문으로 남아 다음 수집에 다시 들어오지만
 ledger 는 주문번호 키라 중복으로 쌓이지 않는다.
 
-오발송 방지: QSM 배송준비 전환이 확인된 주문(qsm_stat 3 이상)만 출고지시(KSE 배송접수·출고요청서) 대상.
-전환 실패(고객 취소요청·일시 오류 등)는 다음 수집 때 재시도, 그 사이 QSM 에서 직접 배송준비로
-바꾼 주문은 수집 때 상태 3 목록에서 확인해 완료 처리.
+출고지시(KSE 배송접수·출고요청서) 대상:
+  - QSM 배송준비 전환 확인(qsm_stat 3 이상) → 대상
+  - 전환 실패 사유가 '발송기한 경과'(한국 휴일 등으로 기한 지남 → QSM 이 발송예정일 입력 거부) → 전환 없이 대상
+    (발송일 미안내·고객 취소 방지 안 됨 표시)
+  - 그 밖의 실패(취소요청 중·일시 오류 등) → 제외, 다음 수집 때 재시도
+접수·출고요청서 직전 QSM 을 다시 조회해 신규주문/배송준비 목록에서 빠진 주문(취소 등)은 자동 제외.
+QSM 에서 직접 배송준비로 바꾼 주문은 수집 때 상태 3 목록에서 확인해 완료 처리.
 """
 import datetime
 from typing import Dict, List
@@ -43,18 +47,50 @@ def fetch_qsm_orders(days: int = LOOKBACK_DAYS, stats=STATS) -> List[dict]:
     return rows
 
 
+import re
+
 READY_STATS = ('3', '4', '5')
+OPEN_STATS = ('2', '3')
+# QSM '발송가능일 경과로 발송예정일 입력 불가' 류 오류 판별 (API 실제 문구는 새 API ID 로 확인 후 보정)
+_OVERDUE_RE = re.compile(r'발송가능일|발송예정일|발송기한|경과|지연|発送|overdue|expired|delay|'
+                         r'shipping\s*date|ShippingDate|EstShip', re.I)
 
 
 def is_qsm_ready(row: dict) -> bool:
-    """ledger 행이 QSM 배송준비 이상으로 확인됐나 (출고지시 가능 여부)."""
+    """ledger 행이 QSM 배송준비 이상으로 확인됐나."""
     return str(row.get('qsm_stat') or '') in READY_STATS
 
 
+def ready_state(row: dict) -> str:
+    """'ready'(배송준비 확인) / 'overdue'(발송기한 경과로 전환 불가 → 전환 없이 출고) / 'blocked'(그 밖의 실패·미시도)."""
+    if is_qsm_ready(row):
+        return 'ready'
+    if row.get('last_action') == 'qsm_ready' and _OVERDUE_RE.search(str(row.get('last_error') or '')):
+        return 'overdue'
+    return 'blocked'
+
+
 def split_ready(rows: List[dict]):
-    """(출고지시 가능, 배송준비 전환 미완료) 로 나눔."""
-    ok = [r for r in rows if is_qsm_ready(r)]
-    return ok, [r for r in rows if not is_qsm_ready(r)]
+    """(출고지시 대상 = ready+overdue, 제외 = blocked)."""
+    ok = [r for r in rows if ready_state(r) != 'blocked']
+    return ok, [r for r in rows if ready_state(r) == 'blocked']
+
+
+def gone_from_qsm(order_nos: List[str], days: int = LOOKBACK_DAYS) -> List[str]:
+    """QSM 신규주문·배송준비 목록에 더 이상 없는 주문(취소·이미 처리 등). 조회 실패 시 예외 그대로."""
+    if not order_nos:
+        return []
+    open_now = {str(o.get('orderNo')) for o in fetch_qsm_orders(days, stats=OPEN_STATS)}
+    return [o for o in order_nos if str(o) not in open_now]
+
+
+def exclude_gone(order_nos: List[str]) -> List[str]:
+    """출고지시 직전 점검: QSM 에서 빠진 주문을 찾아 ledger 에 사유 기록 후 그 목록 반환."""
+    from db import qoo10_ledger as L
+    gone = gone_from_qsm(order_nos)
+    for o in gone:
+        L.record_error(o, 'pre_dispatch_check', 'QSM 신규주문·배송준비 목록에 없음 (취소 등 확인 필요)')
+    return gone
 
 
 def already_collected(order_nos: List[str]) -> Dict[str, str]:

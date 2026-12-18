@@ -24,6 +24,8 @@ def _section_create(rows):
     if not rows:
         st.caption("접수 대기 중인 국내 주문이 없습니다. (📊 주문현황 탭에서 주문수집 후 표시)")
         return
+    from channels.cachers_qoo10.collect import ready_state
+    overdue_packs = {str(r.get('pack_no') or r.get('order_no')) for r in rows if ready_state(r) == 'overdue'}
     packages = KO.build_packages(rows)
     conflicts = KO.recipient_conflicts(packages, _recent_dispatched_raw())
     table = []
@@ -34,9 +36,10 @@ def _section_create(rows):
         table.append({'접수': not probs, '장바구니': pack, '주문번호': ', '.join(orders),
                       '상품': ' / '.join(g['OptionName'] or g['Title'] for g in pkg['GoodsList']),
                       '수량': sum(g['Qty'] for g in pkg['GoodsList']),
-                      '점검': '; '.join(probs) or 'OK'})
+                      '점검': '; '.join(probs) or 'OK',
+                      '비고': '⚠️ 기한경과 — 발송일 미안내·취소방지 안 됨' if pack in overdue_packs else ''})
     edited = st.data_editor(pd.DataFrame(table), hide_index=True, width="stretch",
-                            disabled=['장바구니', '주문번호', '상품', '수량', '점검'],
+                            disabled=['장바구니', '주문번호', '상품', '수량', '점검', '비고'],
                             key="q10u_kr_pick")
     picked = set(edited.loc[edited['접수'], '장바구니'].astype(str))
     sel = [(p, pkg, o) for p, pkg, o in packages if p in picked]
@@ -60,6 +63,19 @@ def _section_create(rows):
     confirm = st.checkbox(f"{target} 에 {len(sel)}건을 실제로 배송접수합니다", key="q10u_kr_confirm")
     if c2.button("📦 KSE 배송접수 실행", type="primary", key="q10u_kr_run", width="stretch",
                  disabled=not (confirm and sel)):
+        from channels.cachers_qoo10.collect import exclude_gone
+        try:
+            with st.spinner("QSM 주문 상태 재확인 중..."):
+                gone = set(exclude_gone([o for _, _, os_ in sel for o in os_]))
+        except Exception as ex:
+            st.error(f"QSM 재확인 실패 — 접수를 진행하지 않았습니다: {ex}")
+            return
+        if gone:
+            st.warning(f"⚠️ QSM 신규주문·배송준비 목록에 없는 주문 {len(gone)}건(취소 등)을 접수에서 제외했습니다: "
+                       + ', '.join(sorted(gone)))
+            sel = [(p, pkg, os_) for p, pkg, os_ in sel if not set(os_) & gone]
+        if not sel:
+            return
         with st.spinner("KSE 배송접수 중..."):
             res = kse.create_orders([pkg for _, pkg, _ in sel])
         by_pack = {p: o for p, _, o in sel}
@@ -118,12 +134,12 @@ def _section_outputs():
 
 def render():
     rows = L.list_orders(route='KR', statuses=[L.COLLECTED], include_raw=True, limit=2000)
-    # 오발송 방지: QSM 배송준비 전환이 확인된 주문만 대상 (고객 취소요청 등으로 전환 실패한 주문 제외)
+    # 대상 = 배송준비 확인 + 발송기한 경과(전환 불가) / 그 밖의 전환 실패는 제외
     from channels.cachers_qoo10.collect import split_ready
     rows, not_ready = split_ready(rows)
     if not_ready:
-        st.warning(f"⚠️ QSM 배송준비 전환이 안 된 주문 {len(not_ready)}건은 KSE 배송접수 대상에서 제외됩니다 "
-                   "(고객 취소요청·일시 오류 등). 다음 주문수집 때 다시 전환을 시도합니다.")
+        st.warning(f"⚠️ QSM 배송준비 전환에 실패한 주문 {len(not_ready)}건은 KSE 배송접수 대상에서 제외됩니다 "
+                   "(취소요청 중·일시 오류 등). 다음 주문수집 때 다시 전환을 시도합니다.")
         st.dataframe(pd.DataFrame([{'주문번호': r['order_no'], '장바구니': r.get('pack_no'),
                                      '상품명': r.get('product_name'), '사유': r.get('last_error') or ''}
                                     for r in not_ready]), hide_index=True)

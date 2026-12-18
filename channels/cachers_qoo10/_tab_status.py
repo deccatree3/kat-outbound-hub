@@ -23,8 +23,9 @@ def to_frame(rows):
     df['출고처'] = df['route'].map(ROUTE_LABEL).fillna(df['route'])
     df['상태'] = df['status'].map(L.STATUS_LABEL).fillna(df['status'])
     df['분류'] = df['class_flag'].map(FLAG_LABEL).fillna(df['class_flag'])
-    # 배송준비 전환 확인 전에는 출고지시 불가(오발송 방지)
-    df['QSM 배송준비'] = df['qsm_stat'].astype(str).isin(['3', '4', '5']).map({True: '✅ 완료', False: '❌ 미완료'})
+    from channels.cachers_qoo10.collect import ready_state
+    df['QSM 배송준비'] = [{'ready': '✅ 완료', 'overdue': '⚠️ 기한경과(전환 안 함)'}.get(ready_state(r), '❌ 미완료')
+                        for r in rows]
     # 송장번호: 큐텐에 등록한 값 우선, 없으면 국내 KSE 접수번호(K…) — 국내는 접수번호가 곧 송장번호
     df['송장번호'] = df['waybill'].where(df['waybill'].notna() & (df['waybill'] != ''), df['kse_k_no'])
     df = df.rename(columns={
