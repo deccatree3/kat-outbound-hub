@@ -215,11 +215,12 @@ def render():
     """통합 채널 상단 '요약' 섹션 (독립 구역: 새로고침은 요약만 다시 그림) — QSM 홈 요약판 형태(3칸 카드)."""
     section("요약")
     with tool_row():
-        sync_slot = st.empty()
+        sync_slot = st.empty()       # 'QSM 기준 시각' 자리 — 조회 중에는 같은 자리에 도는 표시
         if refresh_button("q10u_sum_refresh", help="QSM 다시 조회 (평소 5분마다 갱신)"):
             collect_summary.clear()
-    with st.spinner("QSM 현황 조회 중..."):
-        s = collect_summary()
+    with sync_slot:
+        with st.spinner("QSM 조회 중..."):
+            s = collect_summary()
     sync_slot.caption(f"QSM 기준 {s['at']:%m-%d %H:%M}")
     for e in s['errors']:
         st.warning(f"⚠️ {e}")
