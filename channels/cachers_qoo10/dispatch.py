@@ -36,8 +36,9 @@ def run(lane: str = '') -> Dict:
     from utils.timezone import kst_now
     now = kst_now()
     day, seq = now.date(), now.strftime('%H%M')
+    tag = now.strftime('%Y%m%d_%H%M')   # 출고지시 묶음 표시(다시 받기용)
     from channels.cachers_qoo10.collect import gone_from_qsm
-    out = {'gone': [], 'kr': {}, 'jp': {}, 'day': day, 'seq': seq}
+    out = {'gone': [], 'kr': {}, 'jp': {}, 'day': day, 'seq': seq, 'tag': tag}
     kr, jp = pending('KR')['ready'], pending('JP')['ready']
     if not (kr or jp):
         return out
@@ -48,13 +49,13 @@ def run(lane: str = '') -> Dict:
     kr = [r for r in kr if str(r['order_no']) not in gone]
     jp = [r for r in jp if str(r['order_no']) not in gone]
     if kr:
-        out['kr'] = _run_kr(kr, day, seq, lane)
+        out['kr'] = _run_kr(kr, day, seq, lane, tag)
     if jp:
-        out['jp'] = _run_jp(jp, day, seq)
+        out['jp'] = _run_jp(jp, day, seq, tag)
     return out
 
 
-def _run_kr(rows: List[dict], day, seq, lane) -> Dict:
+def _run_kr(rows: List[dict], day, seq, lane, tag) -> Dict:
     from channels.cachers_qoo10 import kr_outputs as KO
     from channels.cachers_qoo10 import qsm_sync as QS
     from qoo10 import kse_kr_client as kse
@@ -78,7 +79,7 @@ def _run_kr(rows: List[dict], day, seq, lane) -> Dict:
             if r['ok']:
                 L.transition(orders, L.DISPATCHED, action='kse_create', kse_k_no=r['k_no'],
                              local_tracking_no=r['local_no'] or None, region=r['region'] or None,
-                             batch_ref=server_ref)
+                             batch_ref=server_ref, dispatch_tag=tag)
                 res['created'] += orders
             else:
                 for o in orders:
@@ -102,7 +103,7 @@ def _run_kr(rows: List[dict], day, seq, lane) -> Dict:
     return res
 
 
-def _run_jp(rows: List[dict], day, seq) -> Dict:
+def _run_jp(rows: List[dict], day, seq, tag) -> Dict:
     from db import mapping as M
     from qoo10 import api_client as qapi
     from qoo10 import generator as qgen
@@ -135,7 +136,32 @@ def _run_jp(rows: List[dict], day, seq) -> Dict:
         pass
     qgen.save_brief_outbound(bid, xlsx, name)
     orders = [str(r['order_no']) for r in rows]
-    L.transition(orders, L.DISPATCHED, action='jp_outbound', brief_id=bid)
+    L.transition(orders, L.DISPATCHED, action='jp_outbound', brief_id=bid, dispatch_tag=tag)
     res.update({'orders': orders, 'brief_id': bid, 'file': (name, xlsx),
                 'audit': qgen.compute_audit(qsm_rows, out_rows, mappings)})
     return res
+
+
+def rebuild(tag: str) -> Dict:
+    """최근 출고지시 다시 받기 — tag('YYYYMMDD_HHMM') 묶음의 국내 ZIP(주문 기록으로 같은 이름·내용 재생성)
+    + 일본 출고요청서(만들 때 저장한 파일 그대로)."""
+    from channels.cachers_qoo10 import kr_outputs as KO
+    from channels._bulk_download import build_zip
+    from qoo10 import generator as qgen
+    day = datetime.datetime.strptime(tag[:8], '%Y%m%d').date()
+    hhmm = tag[9:13]
+    out = {'kr_zip': None, 'jp_files': [], 'unknown': []}
+    kr_rows = L.list_by_tag(tag, 'KR')
+    if kr_rows:
+        built = KO.build_kr_outputs(kr_rows, day, hhmm, '')
+        out['unknown'] = built.get('unknown') or []
+        if built.get('files'):
+            folder = f"{day.strftime('%y%m%d')}_{hhmm}_큐텐국내"
+            out['kr_zip'] = (f"{folder}.zip", build_zip(built['files'], folder=folder))
+    bids = sorted({int(r['brief_id']) for r in L.list_by_tag(tag, 'JP') if r.get('brief_id')})
+    for bid in bids:
+        f = qgen.load_brief_outbound(bid)
+        if f:
+            data, name = f if isinstance(f[0], (bytes, bytearray, memoryview)) else (f[1], f[0])
+            out['jp_files'].append((name, bytes(data)))
+    return out

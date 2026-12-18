@@ -56,41 +56,133 @@ def to_frame(rows):
     return df[[c for c in DETAIL_COLS if c in df.columns]]
 
 
-def _collect_bar():
+def _collect_summary_msg(res):
+    if 'error' in res:
+        st.error(f"주문수집 실패: {res['error']}")
+        return
+    msg = (f"신규 수집 {res['total']}건 (국내 {res['by_route'].get('KR', 0)} · "
+           f"일본 {res['by_route'].get('JP', 0)})")
+    if res.get('already'):
+        msg += f" · 이미 수집된 주문 {res['already']}건 제외"
+    if res.get('held'):
+        msg += f" · ⚠️ 보류 {res['held']}건"
+    if res.get('released'):
+        msg += f" · 보류 해제 {res['released']}건"
+    st.success(msg)
+    if res.get('ready_fail'):
+        st.warning(f"QSM 배송준비 전환 실패 {res['ready_fail']}건 (성공 {res.get('ready_ok', 0)}건) — "
+                   f"{res.get('ready_msg', '')}  \n실패 건은 다음 주문수집 때 전환을 다시 시도합니다.")
+    elif res.get('ready_ok'):
+        st.caption(f"QSM 배송준비 전환 {res['ready_ok']}건 완료")
+    if res.get('ready_seen'):
+        st.caption(f"QSM 에서 이미 배송준비로 바뀐 주문 {res['ready_seen']}건 확인 → 출고지시 가능")
+
+
+def _auto_download(items, key):
+    """작업 완료 직후 1회 자동 다운로드(브라우저가 여러 파일 다운로드 허용을 물을 수 있음)."""
+    import base64
+    import json
+
+    import streamlit.components.v1 as components
+    files = [{'name': n, 'b64': base64.b64encode(b).decode('ascii')} for n, b in items if b]
+    if not files:
+        return
+    components.html(f"""<script>
+(function(){{ const files = {json.dumps(files)};
+  files.forEach((f, i) => setTimeout(() => {{
+    const a = window.parent.document.createElement('a');
+    a.href = 'data:application/octet-stream;base64,' + f.b64; a.download = f.name;
+    window.parent.document.body.appendChild(a); a.click(); a.remove(); }}, i * 400)); }})();
+</script>""", height=0)
+
+
+def _collect_dispatch():
+    """1) 주문수집/출고지시 — 버튼 한 번: 주문수집 → 출고지시 → 파일 자동 다운로드."""
+    from channels.cachers_qoo10 import dispatch as D
+    from channels.cachers_qoo10.collect import collect_and_save
     from qoo10 import api_client as qapi
-    reissued = qapi.is_reissued_key()
-    # 새 API ID 전에는 버튼만 잠금(안내는 도움말로 — 상단 경고 배너는 사용자 요청으로 제거 2026-12-18)
-    c2, _ = st.columns([2, 3])
-    if c2.button("🔄 주문수집", type="primary", width="stretch", key="q10u_col_fetch",
-                 disabled=not (qapi.has_credentials() and reissued)):
-        from channels.cachers_qoo10.collect import collect_and_save
-        with st.spinner("QSM 조회·저장 중..."):
+    from qoo10 import kse_kr_client as kse
+    p_kr, p_jp = D.pending('KR'), D.pending('JP')
+    n_kr, n_jp = len(p_kr['ready']), len(p_jp['ready'])
+    excluded = []
+    for route, p in (('국내', p_kr), ('일본', p_jp)):
+        for r in p['not_ready']:
+            excluded.append({'출고처': route, '주문번호': r['order_no'], '사유': r.get('last_error') or 'QSM 배송준비 전환 안 됨'})
+        for r in p['dup']:
+            excluded.append({'출고처': route, '주문번호': r['order_no'], '사유': '이미 출고요청서에 들어간 주문(중복 방지)'})
+        for r in p['held']:
+            excluded.append({'출고처': route, '주문번호': r['order_no'], '사유': '보류(아래 보류에서 처리)'})
+    if n_kr or n_jp or excluded:
+        st.caption(f"이전 수집분 출고지시 대기: 국내 {n_kr}건 · 일본 {n_jp}건" + (f" · 제외 {len(excluded)}건" if excluded else ""))
+    if n_kr or n_jp:
+        with st.expander("대기 주문 보기", expanded=False):
+            st.dataframe(_pending_table(p_kr, p_jp), hide_index=True, width="stretch")
+    if excluded:
+        with st.expander(f"⚠️ 출고지시 제외 {len(excluded)}건", expanded=False):
+            st.dataframe(pd.DataFrame(excluded), hide_index=True, width="stretch")
+
+    server = '테스트서버' if kse.load_credentials().get('use_test', True) else '실서버'
+    st.caption(f"국내 KSE 배송접수 서버: {server}")
+    b, _ = st.columns([2, 3])
+    if b.button("🚚 주문수집/출고지시", type="primary", width="stretch", key="q10u_cd_run",
+                disabled=not (qapi.has_credentials() and qapi.is_reissued_key())):
+        st.session_state.pop('q10u_dp_result', None)
+        with st.spinner("주문수집 중 (QSM 조회·저장·배송준비 전환)..."):
             try:
                 st.session_state['q10u_col_result'] = collect_and_save()
             except Exception as ex:
                 st.session_state['q10u_col_result'] = {'error': str(ex)}
-    res =st.session_state.get('q10u_col_result')
-    if res:
-        if 'error' in res:
-            st.error(f"수집 실패: {res['error']}")
-        else:
-            msg = (f"새로 수집 {res['total']}건 (국내 {res['by_route'].get('KR', 0)} · "
-                   f"일본 {res['by_route'].get('JP', 0)})")
-            if res.get('already'):
-                msg += f" · 이미 수집된 주문 {res['already']}건 제외"
-            if res.get('held'):
-                msg += f" · ⚠️ 보류 {res['held']}건"
-            if res.get('released'):
-                msg += f" · 보류 해제 {res['released']}건"
-            st.success(msg)
-            if res.get('ready_fail'):
-                st.warning(f"QSM 배송준비 전환 실패 {res['ready_fail']}건 (성공 {res.get('ready_ok', 0)}건) — "
-                           f"{res.get('ready_msg', '')}  \n실패 건은 다음 주문수집 때 전환을 다시 시도합니다 "
-                           "(대시보드에는 이미 수집됨으로 남아 중복되지 않음).")
-            elif res.get('ready_ok'):
-                st.caption(f"QSM 배송준비 전환 {res['ready_ok']}건 완료")
-            if res.get('ready_seen'):
-                st.caption(f"QSM 에서 이미 배송준비로 바뀐 주문 {res['ready_seen']}건 확인 → 출고지시 가능")
+        if 'error' not in st.session_state['q10u_col_result']:
+            try:
+                with st.spinner("출고지시 중 (QSM 재확인 → KSE 접수 → 파일 생성)..."):
+                    st.session_state['q10u_dp_result'] = D.run()
+            except Exception as ex:
+                st.session_state['q10u_dp_result'] = {'fatal': str(ex)}
+            st.session_state['q10u_dp_autodl'] = True
+    if st.session_state.get('q10u_col_result'):
+        _collect_summary_msg(st.session_state['q10u_col_result'])
+    res = st.session_state.get('q10u_dp_result')
+    _dispatch_result(res)
+    if res and st.session_state.pop('q10u_dp_autodl', False):
+        items = []
+        if (res.get('kr') or {}).get('zip'):
+            items.append(res['kr']['zip'])
+        if (res.get('jp') or {}).get('file'):
+            items.append(res['jp']['file'])
+        _auto_download(items, 'cd')
+
+
+@st.fragment
+def _redownload():
+    """2) 최근 출고지시 다시 받기."""
+    from channels.cachers_qoo10 import dispatch as D
+    batches = L.dispatch_batches()
+    if not batches:
+        st.caption("아직 출고지시 기록이 없습니다.")
+        return
+    lab = {b['tag']: f"{b['tag'][4:6]}-{b['tag'][6:8]} {b['tag'][9:11]}:{b['tag'][11:13]} · 국내 {b['kr']} · 일본 {b['jp']}"
+           for b in batches}
+    with tool_row():
+        tag = st.selectbox("출고지시", list(lab), format_func=lab.get, key="q10u_rd_tag",
+                           label_visibility="collapsed", width=320)
+        go = st.button("다시 받기", key="q10u_rd_go")
+    if go:
+        with st.spinner("파일 다시 만드는 중..."):
+            st.session_state['q10u_rd_result'] = (tag, D.rebuild(tag))
+    got = st.session_state.get('q10u_rd_result')
+    if got and got[0] == tag:
+        r = got[1]
+        if r.get('unknown'):
+            st.error(f"다원 SKU 매핑 없는 상품 {len(r['unknown'])}건 — 매핑 등록 후 다시 받기")
+        with tool_row():
+            if r.get('kr_zip'):
+                n, d = r['kr_zip']
+                st.download_button(f"📦 {n}", data=d, file_name=n, mime="application/zip", key="q10u_rd_kr")
+            for i, (n, d) in enumerate(r.get('jp_files', [])):
+                st.download_button(f"📥 {n}", data=d, file_name=n, key=f"q10u_rd_jp{i}",
+                                   mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+        if not r.get('kr_zip') and not r.get('jp_files'):
+            st.caption("다시 받을 파일이 없습니다.")
 
 
 def _stats_table(days: int):
@@ -130,10 +222,10 @@ def render():
         st.error("주문현황 테이블 준비 실패 (DB 연결 확인)")
         return
     section("주문수집/출고지시")
-    subsection("1) 주문수집")
-    _collect_bar()
-    subsection("2) 출고지시")
-    _dispatch_block()
+    subsection("1) 주문수집/출고지시")
+    _collect_dispatch()
+    subsection("2) 최근 출고지시 다시 받기")
+    _redownload()
 
 
 def _pending_table(p_kr, p_jp):
@@ -143,43 +235,6 @@ def _pending_table(p_kr, p_jp):
             rows.append({'출고처': route, '주문번호': r['order_no'], '장바구니': r.get('pack_no'),
                          '상품명': r.get('product_name'), '옵션': r.get('product_option'), '수량': r.get('qty')})
     return pd.DataFrame(rows)
-
-
-def _dispatch_block():
-    """출고지시 버튼 → 국내(KSE 배송접수+물류센터 파일 ZIP) · 일본(출고요청서) 다운로드."""
-    from channels.cachers_qoo10 import dispatch as D
-    from qoo10 import kse_kr_client as kse
-    p_kr, p_jp = D.pending('KR'), D.pending('JP')
-    n_kr, n_jp = len(p_kr['ready']), len(p_jp['ready'])
-    excluded = []
-    for route, p in (('국내', p_kr), ('일본', p_jp)):
-        for r in p['not_ready']:
-            excluded.append({'출고처': route, '주문번호': r['order_no'], '사유': r.get('last_error') or 'QSM 배송준비 전환 안 됨'})
-        for r in p['dup']:
-            excluded.append({'출고처': route, '주문번호': r['order_no'], '사유': '이미 출고요청서에 들어간 주문(중복 방지)'})
-        for r in p['held']:
-            excluded.append({'출고처': route, '주문번호': r['order_no'], '사유': '보류(아래 보류에서 처리)'})
-    st.caption(f"출고지시 대기: 국내 {n_kr}건 · 일본 {n_jp}건" + (f" · 제외 {len(excluded)}건" if excluded else ""))
-    if n_kr or n_jp:
-        with st.expander("대기 주문 보기", expanded=False):
-            st.dataframe(_pending_table(p_kr, p_jp), hide_index=True, width="stretch")
-    if excluded:
-        with st.expander(f"⚠️ 출고지시 제외 {len(excluded)}건", expanded=False):
-            st.dataframe(pd.DataFrame(excluded), hide_index=True, width="stretch")
-
-    live = not kse.load_credentials().get('use_test', True)
-    ok = True
-    if n_kr and live:
-        ok = st.checkbox(f"국내 {n_kr}건을 KSE 실서버에 배송접수합니다 (접수 취소 API 없음)", key="q10u_dp_confirm")
-    b2, _ = st.columns([2, 3])   # 주문수집 버튼과 같은 폭·모양
-    if b2.button("🚚 출고지시", type="primary", width="stretch", key="q10u_dp_run",
-                 disabled=not ((n_kr or n_jp) and ok)):
-        try:
-            with st.spinner("출고지시 중 (QSM 재확인 → KSE 접수 → 파일 생성)..."):
-                st.session_state['q10u_dp_result'] = D.run()   # 오늘 · 그날 다음 차수 자동, 라벨 라인코드 빈칸
-        except Exception as ex:
-            st.session_state['q10u_dp_result'] = {'fatal': str(ex)}
-    _dispatch_result(st.session_state.get('q10u_dp_result'))
 
 
 def _dispatch_result(res):

@@ -51,7 +51,7 @@ _TS_COL = {DISPATCHED: 'dispatched_at', SHIPPING: 'shipped_at',
            DELIVERED: 'delivered_at', CANCELLED: 'cancelled_at'}
 # 전이와 함께 갱신 가능한 컬럼
 _EXTRA_COLS = {'kse_k_no', 'local_tracking_no', 'region', 'waybill', 'shipping_corp',
-               'qsm_stat', 'brief_id', 'batch_ref', 'note', 'dispatch_seq'}
+               'qsm_stat', 'brief_id', 'batch_ref', 'note', 'dispatch_seq', 'dispatch_tag'}
 
 
 def can_transition(frm: str, to: str) -> bool:
@@ -94,6 +94,7 @@ CREATE TABLE IF NOT EXISTS {table} (
 ALTER TABLE {table} ADD COLUMN IF NOT EXISTS region TEXT;
 ALTER TABLE {table} ADD COLUMN IF NOT EXISTS order_date TIMESTAMP;
 ALTER TABLE {table} ADD COLUMN IF NOT EXISTS dispatch_seq INT;
+ALTER TABLE {table} ADD COLUMN IF NOT EXISTS dispatch_tag TEXT;
 CREATE INDEX IF NOT EXISTS idx_{table}_status ON {table} (status, route);
 CREATE INDEX IF NOT EXISTS idx_{table}_pack ON {table} (pack_no);
 CREATE INDEX IF NOT EXISTS idx_{table}_collected ON {table} (collected_at DESC)
@@ -269,7 +270,7 @@ def record_error(order_no: str, action: str, message: str) -> None:
 
 
 _COLS = ['order_no', 'pack_no', 'route', 'carrier', 'class_flag', 'product_name',
-         'product_option', 'qty', 'status', 'kse_k_no', 'local_tracking_no', 'region', 'waybill', 'dispatch_seq',
+         'product_option', 'qty', 'status', 'kse_k_no', 'local_tracking_no', 'region', 'waybill', 'dispatch_seq', 'dispatch_tag',
          'shipping_corp', 'qsm_stat', 'brief_id', 'batch_ref', 'note', 'last_action',
          'last_error', 'error_count', 'order_date', 'collected_at', 'dispatched_at', 'shipped_at',
          'delivered_at', 'cancelled_at', 'updated_at']
@@ -301,6 +302,40 @@ def list_orders(route: Optional[str] = None, statuses: Optional[Iterable[str]] =
     try:
         with conn.cursor() as cur:
             cur.execute(sql, vals)
+            return [dict(zip(cols, r)) for r in cur.fetchall()]
+    finally:
+        conn.close()
+
+
+def dispatch_batches(limit: int = 15) -> List[dict]:
+    """최근 출고지시 묶음(dispatch_tag='YYYYMMDD_HHMM') — [{'tag','kr','jp','brief_ids'}] 최신순."""
+    ensure_schema()
+    sql = (f"SELECT dispatch_tag, route, COUNT(*), ARRAY_REMOVE(ARRAY_AGG(DISTINCT brief_id), NULL) "
+           f"FROM {TABLE} WHERE dispatch_tag IS NOT NULL GROUP BY dispatch_tag, route "
+           f"ORDER BY dispatch_tag DESC")
+    conn = pg.connect(autocommit=True)
+    try:
+        with conn.cursor() as cur:
+            cur.execute(sql)
+            rows = cur.fetchall()
+    finally:
+        conn.close()
+    out: Dict[str, dict] = {}
+    for tag, route, n, bids in rows:
+        b = out.setdefault(tag, {'tag': tag, 'kr': 0, 'jp': 0, 'brief_ids': []})
+        b['kr' if route == 'KR' else 'jp'] += int(n)
+        b['brief_ids'] += [int(x) for x in (bids or [])]
+    return sorted(out.values(), key=lambda b: b['tag'], reverse=True)[:limit]
+
+
+def list_by_tag(tag: str, route: Optional[str] = None) -> List[dict]:
+    ensure_schema()
+    cols = _COLS + ['raw_json']
+    sql = f"SELECT {', '.join(cols)} FROM {TABLE} WHERE dispatch_tag = %s" + (" AND route = %s" if route else "")
+    conn = pg.connect(autocommit=True)
+    try:
+        with conn.cursor() as cur:
+            cur.execute(sql, [tag] + ([route] if route else []))
             return [dict(zip(cols, r)) for r in cur.fetchall()]
     finally:
         conn.close()
