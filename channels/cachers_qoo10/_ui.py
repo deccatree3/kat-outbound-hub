@@ -18,6 +18,15 @@ def tool_row():
     return st.container(horizontal=True, vertical_alignment="bottom", gap="small")
 
 
-def refresh_button(key: str, help: str = "다시 조회") -> bool:
+def refresh_button(key: str, help: str = "다시 조회", on_click=None) -> bool:
     """테두리 없는 새로고침 아이콘 버튼."""
-    return st.button("", key=key, icon=":material/refresh:", type="tertiary", help=help)
+    return st.button("", key=key, icon=":material/refresh:", type="tertiary", help=help, on_click=on_click)
+
+
+# 조회 중 표시 — 새로고침 버튼(테두리 없는 아이콘 버튼, 높이 2.5rem·아이콘 1.25rem)과 같은 크기로 도는 아이콘
+SPIN_HTML = (
+    "<style>@keyframes q10uspin{to{transform:rotate(360deg)}}</style>"
+    "<div style='height:2.5rem;width:2.5rem;display:flex;align-items:center;justify-content:center'>"
+    "<svg width='20' height='20' viewBox='0 0 24 24' style='animation:q10uspin 1s linear infinite'>"
+    "<path fill='currentColor' d='M17.65 6.35A7.958 7.958 0 0 0 12 4a8 8 0 1 0 7.73 10h-2.08A6 6 0 1 1 12 6"
+    "c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z'/></svg></div>")

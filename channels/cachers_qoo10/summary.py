@@ -15,7 +15,7 @@ from typing import Dict, List
 
 import streamlit as st
 
-from channels.cachers_qoo10._ui import section, tool_row, refresh_button
+from channels.cachers_qoo10._ui import section, tool_row, refresh_button, SPIN_HTML
 
 INQ_WARN_HOURS = 18          # 미답변 문의 경고 (큐텐 24시간 기한)
 LOOKBACK = 89               # QSM 조회기간 필수(클레임 최대 90일 미만) → '현재 열려 있는 건'을 넉넉히 덮는 기간
@@ -214,13 +214,17 @@ def _render_cards(s):
 def render():
     """통합 채널 상단 '요약' 섹션 (독립 구역: 새로고침은 요약만 다시 그림) — QSM 홈 요약판 형태(3칸 카드)."""
     section("요약")
+    # [새로고침][QSM 기준 시각] — 조회 중엔 같은 자리에서 [도는 아이콘(버튼과 같은 크기)][QSM 조회 중...]
     with tool_row():
-        sync_slot = st.empty()       # 'QSM 기준 시각' 자리 — 조회 중에는 같은 자리에 도는 표시
-        if refresh_button("q10u_sum_refresh", help="QSM 다시 조회 (평소 5분마다 갱신)"):
-            collect_summary.clear()
-    sync_slot.caption("⏳ QSM 조회 중...")   # 같은 자리에서 조회 중 → 시각으로 교체(별도 스피너 줄 없음)
+        btn_slot = st.empty()
+        text_slot = st.empty()
+    btn_slot.markdown(SPIN_HTML, unsafe_allow_html=True)
+    text_slot.caption("QSM 조회 중...")
     s = collect_summary()
-    sync_slot.caption(f"QSM 기준 {s['at']:%m-%d %H:%M}")
+    with btn_slot:
+        refresh_button("q10u_sum_refresh", help="QSM 다시 조회 (평소 5분마다 갱신)",
+                       on_click=collect_summary.clear)
+    text_slot.caption(f"QSM 기준 {s['at']:%m-%d %H:%M}")
     for e in s['errors']:
         st.warning(f"⚠️ {e}")
     _render_cards(s)
