@@ -66,7 +66,9 @@ def _render_qoo10_sidebar():
     import os
 
     from qoo10 import api_client as qapi
-    db_key = (qapi.load_credentials_from_db() or {}).get('api_key') or ''
+    db = qapi.load_credentials_from_db() or {}
+    db_key = db.get('api_key') or ''
+    db_uid, db_pw = db.get('user_id') or '', db.get('password') or ''
     eff_key = qapi.load_credentials().get('api_key') or ''
     if not db_key:
         state = '❌ 미등록'
@@ -77,22 +79,28 @@ def _render_qoo10_sidebar():
     with st.sidebar.expander("🔑 Qoo10 API-Key", expanded=not qapi.is_reissued_key(db_key)):
         key = st.text_input(f"API-Key  {state}", type="password", key="q10u_qoo10_key",
                             value=db_key, placeholder="QSM 발급 API ID (Bh…)")
+        uid = st.text_input(f"QSM ID  {'✅ 등록됨' if db_uid else '❌ 미등록'}", key="q10u_qoo10_uid",
+                            value=db_uid, placeholder="QSM 로그인 아이디")
+        pw = st.text_input(f"QSM 비밀번호  {'✅ 등록됨' if db_pw else '❌ 미등록'}", type="password",
+                           key="q10u_qoo10_pw", value=db_pw, placeholder="QSM 로그인 비밀번호")
         if eff_key and eff_key != db_key:
             src = '환경변수' if os.environ.get('QOO10_API_KEY') else 'Streamlit secrets'
             st.caption(f"⚠️ 현재 {src}의 키가 우선 적용 중 — 여기 저장한 값은 그쪽을 지워야 반영됩니다.")
-        st.caption("기존 Qoo10-국내/일본 채널과 자동 송장등록도 같은 키를 씁니다. 저장 전 QSM 조회로 검증합니다.")
+        st.caption("API-Key·QSM ID·QSM 비밀번호는 기존 Qoo10-국내/일본 채널과 자동 송장등록도 같이 씁니다. API-Key 를 바꾸면 저장 전 QSM 조회로 검증합니다.")
         if st.button("저장", key="q10u_qoo10_save", width="stretch"):
             new = (key or '').strip()
+            new_uid, new_pw = (uid or '').strip(), (pw or '').strip()
             if not new:
                 st.error("API-Key 를 입력하세요")
-            elif new == db_key:
+            elif (new, new_uid, new_pw) == (db_key, db_uid, db_pw):
                 st.info("변경 없음")
             else:
-                ok, msg = _key_check(new)
+                ok, msg = (True, '') if new == db_key else _key_check(new)
                 if not ok:
-                    st.error(f"QSM 조회 실패 — 저장하지 않았습니다 ({msg})")
-                elif qapi.save_credentials_to_db(api_key=new):
-                    st.success("검증·저장 완료" + (" (새 API ID)" if qapi.is_reissued_key(new) else " (구형 형식 키)"))
+                    st.error(f"API-Key 로 QSM 조회 실패 — 저장하지 않았습니다 ({msg})")
+                elif qapi.save_credentials_to_db(api_key=new, user_id=new_uid or None, password=new_pw or None):
+                    st.success("저장 완료" + ((" (새 API ID)" if qapi.is_reissued_key(new) else " (구형 형식 키)")
+                                            if new != db_key else ""))
                     st.rerun()
                 else:
                     st.error("저장 실패 (DB 연결 확인)")
