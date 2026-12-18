@@ -1,6 +1,6 @@
 """[캐처스] Qoo10 - 통합 채널 (국내·일본 출고 통합, 주문 ledger 기반).
 
-개발 중 — 사이드바 미노출. dashboard 에서 URL ?ch=cachers_qoo10_unified 로만 진입.
+채널 선택 목록 노출(dashboard CHANNELS 의 cachers_qoo10_unified).
 완성·검증 후 CHANNELS 에 올리고 기존 cachers_qoo10_korea / cachers_qoo10_jpn 은 블라인드.
 
 탭
@@ -42,8 +42,6 @@ def render_page():
     render_credentials_sidebar()
     _render_kse_kr_sidebar()
 
-    st.warning("🚧 **개발 중인 통합 채널**입니다. 운영은 기존 Qoo10-국내 / Qoo10-일본 채널을 사용하세요. "
-               "같은 주문을 두 채널에서 중복 처리하지 마세요.")
 
     tab_status, tab_kr, tab_jp = st.tabs([
         "📊 주문현황", "🇰🇷 국내 출고", "🇯🇵 일본 출고",
