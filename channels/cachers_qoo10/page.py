@@ -20,9 +20,11 @@ def _render_kse_kr_sidebar():
     with st.sidebar.expander("🔑 KSE 국내 API-Key", expanded=not (live_ok and test_ok)):
         st.caption("사용 중: " + ("🧪 테스트서버" if c.get('use_test', True) else "🚚 실서버(실제 접수)"))
         key = st.text_input(f"실서버 API-Key  {'✅ 등록됨' if live_ok else '❌ 미등록'}", type="password", key="q10u_ksekr_key",
-                            placeholder="kseoms.com 발급 키 (비우면 기존값 유지)")
+                            value=c.get('api_key') or '',
+                            placeholder="kseoms.com 발급 키")
         tkey = st.text_input(f"테스트서버 API-Key  {'✅ 등록됨' if test_ok else '❌ 미등록'}", type="password", key="q10u_ksekr_tkey",
-                             placeholder="test.kseoms.com 발급 키 (비우면 기존값 유지)")
+                             value=c.get('test_api_key') or '',
+                             placeholder="test.kseoms.com 발급 키")
         test = st.checkbox("테스트서버 사용 (test.kseoms.com)", value=c.get('use_test', True),
                            key="q10u_ksekr_test",
                            help="켜면 테스트서버 키로 연습 접수, 끄면 실서버 키로 실제 배송접수됩니다.")
