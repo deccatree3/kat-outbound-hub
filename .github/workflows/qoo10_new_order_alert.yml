@@ -2,13 +2,15 @@ name: 큐텐 신규주문 알림 (09:30)
 
 # 매일 오전 큐텐 신규주문 개수만 Slack 으로 알린다 (수집·저장 안 함).
 # 일본 출고는 KSE 일본 출고요청서 11시 마감 전에 작업해야 하므로 09:30 목표.
-# ⚠️ GH Actions schedule 은 지연·드롭될 수 있어 3회 시도, 그날 첫 성공 1회만 발송(DB hub_alert_log).
-# 🚫 통합 채널 운영 전 — 예약 실행 꺼둠(사용자 지시 2026-12-17). 운영 시작 시 아래 schedule 주석 해제.
+# ⚠️ GH Actions schedule 은 수 시간 지연·회차 누락이 잦다 → '정시' 실행은 Supabase pg_cron 이
+#    workflow_dispatch 로 09:30 KST 에 호출(scripts/setup_kse_dispatch_cron.py, 그룹 new_order).
+#    그날 첫 성공 1회만 발송(DB hub_alert_log) → 아래 GitHub schedule(보조)과 겹쳐도 중복 발송 없음.
+# 🚫 통합 채널 운영 전 — 예약 실행 꺼둠(사용자 지시 2026-12-17). 운영 시작 시:
+#    ① python scripts/setup_kse_dispatch_cron.py --enable new_order  ② 아래 schedule 주석 해제(보조)
 on:
   # schedule:
-  #   - cron: '30 0 * * *'    # 09:30 KST
-  #   - cron: '45 0 * * *'    # 09:45 KST (재시도)
-  #   - cron: '0 1 * * *'     # 10:00 KST (재시도)
+  #   - cron: '30 0 * * *'    # 09:30 KST (보조)
+  #   - cron: '0 1 * * *'     # 10:00 KST (보조 재시도)
   workflow_dispatch:
     inputs:
       force:

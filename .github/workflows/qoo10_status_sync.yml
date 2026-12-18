@@ -2,16 +2,23 @@ name: 큐텐 배송상태 반영 (통합 채널)
 
 # 통합 채널 주문현황(ledger) 동기화: ① QSM 취소 반영 ② 국내 송장(K번호) QSM 등록 재시도(유일한 쓰기)
 # ③ QSM 배송중·배송완료 반영. 조치 필요 시만 Slack.
-# 일본 송장은 기존 자동 동기화(kse_daily: 17:30/06:30/08:30)가 QSM 에 등록 → 그 10분 뒤 반영,
-# + 09:30 신규주문 알림 때 한 번 더.
+# 시각(KST): 09:30 · 12:00 · 15:00(국내 송장 재전송 — 발송가능일 당일 안) · 17:40 · 20:40 · 23:40 ·
+# 익일 06:40 · 08:40 (일본 송장 등록 kse_daily 17:30/20:30/23:30/06:30/08:30 의 10분 뒤).
+# ⚠️ GH Actions schedule 은 수 시간 지연·회차 누락이 잦다 → '정시' 실행은 Supabase pg_cron 이
+#    workflow_dispatch 로 호출(scripts/setup_kse_dispatch_cron.py, 그룹 status_sync). 아래 schedule 은 보조.
 # 새 큐텐 API ID(재발급 키)일 때만 동작, 구형 키면 스크립트가 바로 종료.
-# 🚫 통합 채널 운영 전 — 예약 실행 꺼둠(사용자 지시 2026-12-17). 운영 시작 시 아래 schedule 주석 해제.
+# 🚫 통합 채널 운영 전 — 예약 실행 꺼둠(사용자 지시 2026-12-17). 운영 시작 시:
+#    ① python scripts/setup_kse_dispatch_cron.py --enable status_sync  ② 아래 schedule 주석 해제(보조)
 on:
   # schedule:
+  #   - cron: '30 0 * * *'    # 09:30 KST
+  #   - cron: '0 3 * * *'     # 12:00 KST
+  #   - cron: '0 6 * * *'     # 15:00 KST
   #   - cron: '40 8 * * *'    # 17:40 KST
+  #   - cron: '40 11 * * *'   # 20:40 KST
+  #   - cron: '40 14 * * *'   # 23:40 KST
   #   - cron: '40 21 * * *'   # 06:40 KST
   #   - cron: '40 23 * * *'   # 08:40 KST
-  #   - cron: '30 0 * * *'    # 09:30 KST
   workflow_dispatch: {}
 
 concurrency:
