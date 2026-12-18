@@ -81,7 +81,6 @@ def _render_qoo10_sidebar():
         if eff_key and eff_key != db_key:
             src = '환경변수' if os.environ.get('QOO10_API_KEY') else 'Streamlit secrets'
             st.caption(f"⚠️ 현재 {src}의 키가 우선 적용 중 — 여기 저장한 값은 그쪽을 지워야 반영됩니다.")
-        st.caption("API-Key·QSM ID·QSM 비밀번호는 기존 Qoo10-국내/일본 채널과 자동 송장등록도 같이 씁니다. API-Key 를 바꾸면 저장 전 QSM 조회로 검증합니다.")
         if st.button("저장", key="q10u_qoo10_save", width="stretch"):
             new = (key or '').strip()
             new_uid, new_pw = (uid or '').strip(), (pw or '').strip()
