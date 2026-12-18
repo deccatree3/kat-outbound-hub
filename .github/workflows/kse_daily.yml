@@ -1,15 +1,19 @@
 name: KSE → QSM 자동 송장 등록
 
-# cron 은 UTC. 목표 시각(KST)에 맞춰 하루 3회 돈다.
-# 업무 흐름: 출고요청(오전) → KSE 당일 ~17시까지 출고·송장 등록 → 이후 수집해 QSM 등록.
-# ⚠️ GH Actions schedule 은 수 분~수 시간 지연되거나 드롭될 수 있어 어디까지나 '목표'다.
-#    그래서 1회가 아니라 3회로 누락 내성을 둔다(한 회차 밀려도 다음이 커버).
+# cron 은 UTC. 목표 시각(KST) 하루 5회: 17:30 · 20:30 · 23:30 · 익일 06:30 · 08:30.
+# 업무 흐름: 출고요청(오전) → KSE 당일 18~19시쯤 송장 등록 → 같은 날 안에 QSM 등록해야 발송지연 아님.
+# ⚠️ GH Actions schedule 은 수 시간 지연·회차 누락이 잦다(2026-12 실측: 17:30 → 익일 03~04시, 5일 무실행).
+#    그래서 '정시' 실행은 Supabase pg_cron 이 workflow_dispatch 로 직접 호출한다
+#    (scripts/setup_kse_dispatch_cron.py, 같은 5개 시각). 아래 schedule 은 누락 메움용 보조.
+#    중복 실행은 안전: 이미 배송중이면 건너뛰고, concurrency 로 겹치지 않음.
 on:
   schedule:
-    - cron: '30 8 * * *'    # 17:30 KST (당일)  — KSE 송장 등록(~17시) 직후 1차
-    - cron: '30 21 * * *'   # 06:30 KST (익일)  — 2차
-    - cron: '30 23 * * *'   # 08:30 KST (익일, 오전 9시 전) — 3차
-  workflow_dispatch: {}  # Actions 탭에서 수동 실행 가능
+    - cron: '30 8 * * *'    # 17:30 KST (당일)
+    - cron: '30 11 * * *'   # 20:30 KST (당일)
+    - cron: '30 14 * * *'   # 23:30 KST (당일)
+    - cron: '30 21 * * *'   # 06:30 KST (익일)
+    - cron: '30 23 * * *'   # 08:30 KST (익일, 오전 9시 전)
+  workflow_dispatch: {}  # pg_cron 정시 호출 + Actions 탭 수동 실행
 
 concurrency:
   group: kse-daily
