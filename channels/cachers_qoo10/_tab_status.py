@@ -61,7 +61,7 @@ def _collect_bar():
     reissued = qapi.is_reissued_key()
     # 새 API ID 전에는 버튼만 잠금(안내는 도움말로 — 상단 경고 배너는 사용자 요청으로 제거 2026-12-18)
     c2, _ = st.columns([2, 3])
-    if c2.button("🔄 주문수집 (QSM)", type="primary", width="stretch", key="q10u_col_fetch",
+    if c2.button("🔄 주문수집", type="primary", width="stretch", key="q10u_col_fetch",
                  disabled=not (qapi.has_credentials() and reissued)):
         from channels.cachers_qoo10.collect import collect_and_save
         with st.spinner("QSM 조회·저장 중..."):
@@ -179,7 +179,9 @@ def _dispatch_block():
     ok = True
     if n_kr and live:
         ok = st.checkbox(f"국내 {n_kr}건을 KSE 실서버에 배송접수합니다 (접수 취소 API 없음)", key="q10u_dp_confirm")
-    if st.button("🚚 출고지시", type="primary", key="q10u_dp_run", disabled=not ((n_kr or n_jp) and ok)):
+    b2, _ = st.columns([2, 3])   # 주문수집 버튼과 같은 폭·모양
+    if b2.button("🚚 출고지시", type="primary", width="stretch", key="q10u_dp_run",
+                 disabled=not ((n_kr or n_jp) and ok)):
         try:
             with st.spinner("출고지시 중 (QSM 재확인 → KSE 접수 → 파일 생성)..."):
                 st.session_state['q10u_dp_result'] = D.run(day, int(seq), lane)

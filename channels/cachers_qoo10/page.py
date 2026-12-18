@@ -121,7 +121,4 @@ def render_page():
     # 탭 없이 한 화면: 요약(위) → 주문수집/출고지시(국내·일본 출고 작업) → 일별 현황·세부 주문내역·보류
     from channels.cachers_qoo10 import _tab_status
     _tab_status.render()
-    if st.toggle("국내 출고 — KSE API 없이 기존 방식 (KSE OMS 주문내역 엑셀 업로드)", key="q10u_kr_legacy"):
-        from channels.cachers_qoo10_kr.page import render_page as legacy
-        legacy()
     _tab_status.render_reports()
