@@ -31,48 +31,11 @@ def pending(route: str) -> Dict[str, List[dict]]:
     return {'ready': ready, 'not_ready': not_ready, 'held': held, 'dup': dup}
 
 
-_LOG_DDL = """CREATE TABLE IF NOT EXISTS qoo10_dispatch_log (
-    id BIGSERIAL PRIMARY KEY, work_date DATE NOT NULL, sequence INT NOT NULL,
-    kr_count INT, jp_count INT, created_at TIMESTAMP DEFAULT (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Seoul'))"""
-
-
-def next_seq(day: datetime.date) -> int:
-    """그날 다음 차수 = max(출고지시 기록 차수, 일본 브리프 차수) + 1 — 국내만 출고지시한 날도 1차가 겹치지 않게."""
-    from db import pg
-    from qoo10 import generator as qgen
-    n = 0
-    try:
-        conn = pg.connect()
-        with conn.cursor() as cur:
-            cur.execute(_LOG_DDL)
-            cur.execute("SELECT COALESCE(MAX(sequence), 0) FROM qoo10_dispatch_log WHERE work_date = %s", (day,))
-            n = int(cur.fetchone()[0] or 0)
-        conn.commit()
-        conn.close()
-    except Exception:
-        pass
-    return max(n + 1, int(qgen.next_brief_sequence(day) or 1))
-
-
-def _log_run(day, seq, kr_count, jp_count):
-    from db import pg
-    try:
-        conn = pg.connect()
-        with conn.cursor() as cur:
-            cur.execute(_LOG_DDL)
-            cur.execute("INSERT INTO qoo10_dispatch_log (work_date, sequence, kr_count, jp_count) VALUES (%s,%s,%s,%s)",
-                        (day, seq, kr_count, jp_count))
-        conn.commit()
-        conn.close()
-    except Exception:
-        pass
-
-
-def run(day: datetime.date = None, seq: int = None, lane: str = '') -> Dict:
-    """출고지시. day/seq 미지정 = 오늘 · 그날 다음 차수(자동)."""
-    from utils.timezone import kst_today
-    day = day or kst_today()
-    seq = seq or next_seq(day)
+def run(lane: str = '') -> Dict:
+    """출고지시. 날짜·시각 = 지금(KST). 파일명 구분은 차수 대신 출고지시 시각(HHMM)."""
+    from utils.timezone import kst_now
+    now = kst_now()
+    day, seq = now.date(), now.strftime('%H%M')
     from channels.cachers_qoo10.collect import gone_from_qsm
     out = {'gone': [], 'kr': {}, 'jp': {}, 'day': day, 'seq': seq}
     kr, jp = pending('KR')['ready'], pending('JP')['ready']
@@ -88,8 +51,6 @@ def run(day: datetime.date = None, seq: int = None, lane: str = '') -> Dict:
         out['kr'] = _run_kr(kr, day, seq, lane)
     if jp:
         out['jp'] = _run_jp(jp, day, seq)
-    _log_run(day, seq, len(out['kr'].get('created', [])) if out['kr'] else 0,
-             len(out['jp'].get('orders', [])) if out['jp'] else 0)
     return out
 
 
@@ -117,7 +78,7 @@ def _run_kr(rows: List[dict], day, seq, lane) -> Dict:
             if r['ok']:
                 L.transition(orders, L.DISPATCHED, action='kse_create', kse_k_no=r['k_no'],
                              local_tracking_no=r['local_no'] or None, region=r['region'] or None,
-                             batch_ref=server_ref, dispatch_seq=int(seq))
+                             batch_ref=server_ref)
                 res['created'] += orders
             else:
                 for o in orders:
@@ -130,12 +91,12 @@ def _run_kr(rows: List[dict], day, seq, lane) -> Dict:
             res['waybill'] = {'error': str(ex)}
     if res['created']:
         done = L.list_orders(route='KR', order_nos=res['created'], include_raw=True, limit=2000)
-        built = KO.build_kr_outputs(done, day, int(seq), lane)
+        built = KO.build_kr_outputs(done, day, seq, lane)
         res['unknown'] = built.get('unknown') or []
         res['missing_glyphs'] = built.get('missing_glyphs') or {}
         if built.get('files'):
             from channels._bulk_download import build_zip
-            folder = f"{day.strftime('%y%m%d')}_{int(seq)}차_큐텐국내"
+            folder = f"{day.strftime('%y%m%d')}_{seq}_큐텐국내"
             res['zip'] = (f"{folder}.zip", build_zip(built['files'], folder=folder))
             res['files'] = [n for n, _ in built['files']]
     return res
@@ -160,20 +121,21 @@ def _run_jp(rows: List[dict], day, seq) -> Dict:
         res['missing'] = missing
         res['error'] = '신규 상품 매핑 필요 — 일본 출고요청서를 만들지 않았습니다(상품 매핑 등록 후 다시 출고지시)'
         return res
-    brief_name = f"API_DeliveryManagement_brief_{ts}_{int(seq)}.csv"
-    bid = qgen.save_pending_brief(brief, brief_name, len(api_orders), work_date=day, sequence=int(seq))
+    brief_name = f"API_DeliveryManagement_brief_{ts}_{seq}.csv"
+    brief_seq = int(qgen.next_brief_sequence(day) or 1)   # 브리프 DB 칸은 정수 — 화면·파일명엔 안 씀
+    bid = qgen.save_pending_brief(brief, brief_name, len(api_orders), work_date=day, sequence=brief_seq)
     if not bid:
         res['error'] = '브리프 저장 실패 (DB 연결 확인)'
         return res
     xlsx = qgen.build_outbound_xlsx(out_rows)
-    name = f"Outbound_ship_conf_btoc_{ts}_{int(seq)}.xlsx"
+    name = f"Outbound_ship_conf_btoc_{ts}_{seq}.xlsx"
     try:
-        qgen.save_outbound_log(qsm_rows, out_rows, mappings, f"API_DeliveryManagement_detail_{ts}_{int(seq)}.csv")
+        qgen.save_outbound_log(qsm_rows, out_rows, mappings, f"API_DeliveryManagement_detail_{ts}_{seq}.csv")
     except Exception:
         pass
     qgen.save_brief_outbound(bid, xlsx, name)
     orders = [str(r['order_no']) for r in rows]
-    L.transition(orders, L.DISPATCHED, action='jp_outbound', brief_id=bid, dispatch_seq=int(seq))
+    L.transition(orders, L.DISPATCHED, action='jp_outbound', brief_id=bid)
     res.update({'orders': orders, 'brief_id': bid, 'file': (name, xlsx),
                 'audit': qgen.compute_audit(qsm_rows, out_rows, mappings)})
     return res

@@ -90,7 +90,7 @@ def labels_from_ledger(rows: List[dict], date: datetime.date, lane: str = '',
     return labels
 
 
-def build_kr_outputs(rows: List[dict], work_date: datetime.date, sequence: int,
+def build_kr_outputs(rows: List[dict], work_date: datetime.date, sequence,
                      lane: str = '') -> dict:
     """출고지시(K번호 발급)된 국내 행 → 물류센터 전달 파일 묶음.
     반환: {'files': [(name, bytes)], 'unknown': [...], 'incomplete': [...], 'missing_glyphs': {...}}
@@ -108,20 +108,22 @@ def build_kr_outputs(rows: List[dict], work_date: datetime.date, sequence: int,
     out = {'files': [], 'unknown': res['unknown_rows'], 'incomplete': res['incomplete_rows'],
            'missing_glyphs': {}}
     yymmdd = work_date.strftime('%y%m%d')
+    # 파일명 구분자: 정수면 'N차'(기존), 문자열이면 그대로(출고지시 시각 HHMM, 예 '1730')
+    tag = f"{sequence}차" if isinstance(sequence, int) else f"{sequence}_"
     if daone_rows and not res['unknown_rows']:
         n_orders = len({r.get('고객주문번호') for r in daone_rows if r.get('고객주문번호')})
         n_qty = sum(int(r.get('주문수량', 0) or 0) for r in daone_rows)
         suffix = f"(주문건수 {n_orders}, 주문수량 {n_qty})"
-        out['files'].append((f"{yymmdd}_{sequence}차발주서_큐텐국내{suffix}.xlsx",
+        out['files'].append((f"{yymmdd}_{tag}발주서_큐텐국내{suffix}.xlsx",
                              build_kse_kr_order_xlsx(daone_rows)))
-        out['files'].append((f"{yymmdd}_{sequence}차패킹리스트_큐텐국내{suffix}.xlsx",
+        out['files'].append((f"{yymmdd}_{tag}패킹리스트_큐텐국내{suffix}.xlsx",
                              build_daone_xlsx(daone_rows, add_packing_columns=True)))
         packed = compute_packing(list(daone_rows))
-        out['files'].append((f"{yymmdd}_{sequence}차_KSE_부착문서.pdf",
+        out['files'].append((f"{yymmdd}_{tag.rstrip('_')}_KSE_부착문서.pdf",
                              build_kse_attached_pdf(packed, work_date)))
     labels = labels_from_ledger(rows, work_date, lane)
     if labels:
         out['missing_glyphs'] = missing_glyphs(labels)
-        out['files'].append((f"{yymmdd}_{sequence}차_KSE쉽먼트라벨.pdf",
+        out['files'].append((f"{yymmdd}_{tag.rstrip('_')}_KSE쉽먼트라벨.pdf",
                              build_shipment_label_pdf(labels)))
     return out
