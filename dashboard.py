@@ -31,8 +31,6 @@ st.caption("캐처스/네뉴 출고 통합")
 # 채널 레지스트리. status는 사용자에게 표시되는 진행도. 'render'가 있으면 dispatch 가능.
 CHANNELS = {
     "domestic":              {"label": "[네뉴+캐처스] 일반판매",   "brand": "네뉴/캐처스", "status": "✅ 운영"},
-    "cachers_qoo10_korea":   {"label": "[캐처스] Qoo10-국내",      "brand": "캐처스",      "status": "✅ 운영 (분리 — 국내 출고 흐름)"},
-    "cachers_qoo10_jpn":     {"label": "[캐처스] Qoo10-일본",      "brand": "캐처스",      "status": "✅ 운영 (분리 — 일본 출고 흐름)"},
     "cachers_qoo10_unified": {"label": "[캐처스] Qoo10",           "brand": "캐처스",      "status": "국내·일본 통합"},
     "nenu_rocketgrowth":     {"label": "[네뉴] 로켓그로스",        "brand": "네뉴",        "status": "✅ 운영 (자매 이전)"},
     "cachers_rocketgrowth":  {"label": "[캐처스] 로켓그로스",      "brand": "캐처스",      "status": "✅ 운영 (자매 이전)"},
@@ -41,7 +39,8 @@ CHANNELS = {
     "cachers_manual":        {"label": "[캐처스] 수기주문",        "brand": "캐처스",      "status": "메뉴만"},
     # qoo10_japan / cachers_qoo10_kr 은 분리 채널 안에서 내부 dispatch.
     # 사이드바에서는 숨김. dispatch elif 는 유지 (직접 navigation 시 호환).
-    # cachers_qoo10 (통합) 은 분리 채널로 대체 — 사이드바 숨김 (직접 navigation 시 호환).
+    # cachers_qoo10_korea / cachers_qoo10_jpn (기존 큐텐 국내·일본) — 통합 채널 [캐처스] Qoo10 으로 대체,
+    # 선택 목록에서 숨김(2026-12-18). 아래 dispatch elif 는 유지 → 되돌릴 땐 위 목록에 다시 추가.
 }
 
 
