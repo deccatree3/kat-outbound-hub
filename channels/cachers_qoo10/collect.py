@@ -170,7 +170,12 @@ def collect_and_save(days: int = LOOKBACK_DAYS, mark_ready: bool = True) -> Dict
     summary = classify_and_save(rows)
     if mark_ready:
         nos = [str(o.get('orderNo')) for o in rows if o.get('orderNo')]
-        # 신규주문으로 남아 있는 건 전부 전환 시도 → 지난번 실패분 자동 재시도
+        # 신규주문으로 남아 있는 건 중 아직 출고지시 전(수집·보류)만 전환 시도 → 지난번 실패분 자동 재시도.
+        # 이미 출고지시된 주문(발송기한 경과로 전환 못 한 채 출고지시 → QSM 은 송장 등록 전까지 신규주문)은
+        # 다시 시도하지 않는다(실패 알림·오류 기록 반복 방지, 송장 등록 시 배송중으로 넘어감).
+        from db import qoo10_ledger as L
+        st_map = already_collected(nos)
+        nos = [o for o in nos if st_map.get(o) in (L.COLLECTED, L.HOLD)]
         r = mark_ready_in_qsm(nos)
         summary.update(ready_ok=r['ok'], ready_fail=r['fail'], ready_msg=r['fail_msg'])
         try:
