@@ -88,6 +88,45 @@ def _ensure_creds_table():
         return False
 
 
+def archive_api_key(old_key: str) -> bool:
+    """이전 API-Key 보관(qoo10_credentials.prev_api_key). 덮어쓰기 전에 호출."""
+    pg = _try_import_pg()
+    if not pg or not old_key:
+        return False
+    try:
+        _ensure_creds_table()
+        conn = pg.connect()
+        with conn.cursor() as cur:
+            cur.execute("ALTER TABLE qoo10_credentials ADD COLUMN IF NOT EXISTS prev_api_key TEXT")
+            cur.execute("ALTER TABLE qoo10_credentials ADD COLUMN IF NOT EXISTS prev_saved_at TIMESTAMP")
+            cur.execute("""UPDATE qoo10_credentials SET prev_api_key = %s,
+                           prev_saved_at = (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Seoul') WHERE id = 1""", (old_key,))
+        conn.commit()
+        conn.close()
+        return True
+    except Exception:
+        return False
+
+
+def load_prev_key() -> Optional[str]:
+    pg = _try_import_pg()
+    if not pg:
+        return None
+    try:
+        conn = pg.connect(autocommit=True)
+        with conn.cursor() as cur:
+            cur.execute("SELECT column_name FROM information_schema.columns "
+                        "WHERE table_name='qoo10_credentials' AND column_name='prev_api_key'")
+            if not cur.fetchone():
+                return None
+            cur.execute("SELECT prev_api_key FROM qoo10_credentials WHERE id = 1")
+            row = cur.fetchone()
+        conn.close()
+        return row[0] if row else None
+    except Exception:
+        return None
+
+
 def save_pending_key(api_key: str) -> bool:
     """새 API-Key 시험용 칸(qoo10_credentials.pending_api_key)에 저장 — 운영 키(api_key)는 그대로.
     새 키 사용법(키 단독 / 키+QSM ID·비번 등) 확인 전까지 기존 채널·자동 송장등록이 멈추지 않게."""
@@ -168,6 +207,9 @@ def save_credentials_to_db(api_key: Optional[str] = None,
     _ensure_creds_table()
     existing = load_credentials_from_db()
     new_api = api_key if api_key else existing.get('api_key')
+    # 운영 키를 바꾸면 이전 키는 지우지 않고 보관 칸(prev_api_key)에 남긴다(나중에 복사해 쓸 수 있게)
+    if existing.get('api_key') and new_api != existing.get('api_key'):
+        archive_api_key(existing['api_key'])
     new_uid = user_id if user_id else existing.get('user_id')
     new_pw = password if password else existing.get('password')
     new_exp = expires_at if expires_at is not None else existing.get('expires_at')
