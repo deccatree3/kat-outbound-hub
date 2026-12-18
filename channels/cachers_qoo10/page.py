@@ -42,6 +42,9 @@ def render_page():
     render_credentials_sidebar()
     _render_kse_kr_sidebar()
 
+    # 상단 요약 (QSM 읽기만) — 탭과 무관하게 항상 표시
+    from channels.cachers_qoo10.summary import render as render_summary
+    render_summary()
 
     tab_status, tab_kr, tab_jp = st.tabs([
         "📊 주문현황", "🇰🇷 국내 출고", "🇯🇵 일본 출고",
