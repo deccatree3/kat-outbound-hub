@@ -3,7 +3,7 @@ import pandas as pd
 import streamlit as st
 
 from db import qoo10_ledger as L
-from channels.cachers_qoo10._ui import section, section_header
+from channels.cachers_qoo10._ui import section, tool_row
 
 ROUTE_LABEL = {'KR': '국내', 'JP': '일본', 'UNKNOWN': '미정'}
 FLAG_LABEL = {'MATCH': '일치', 'MISMATCH': '경로불일치', 'NEED_MAPPING': 'SKU매핑필요',
@@ -131,11 +131,16 @@ def render():
         return
     _collect_bar()
 
-    right = section_header("일별 현황")
-    with right:
-        st.caption("기간(최근 N일)")
-        stat_days = int(st.number_input("기간 (최근 N일)", min_value=1, max_value=365, value=30,
-                                        key="q10u_stat_days", label_visibility="collapsed", width=110))
+    section("일별 현황")
+    if 'q10u_stat_days_applied' not in st.session_state:
+        st.session_state['q10u_stat_days_applied'] = 30
+    with tool_row():
+        draft = st.number_input("기간 (최근 N일)", min_value=1, max_value=365,
+                                value=st.session_state['q10u_stat_days_applied'],
+                                key="q10u_stat_days_input", width=180)
+        if st.button("조회", key="q10u_stat_go"):
+            st.session_state['q10u_stat_days_applied'] = int(draft)
+    stat_days = int(st.session_state['q10u_stat_days_applied'])
     _stats_table(stat_days)
 
     section("세부 주문내역")
