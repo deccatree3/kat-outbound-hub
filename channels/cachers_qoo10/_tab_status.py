@@ -11,7 +11,7 @@ STAT_COLS = [L.COLLECTED, L.HOLD, L.DISPATCHED, L.SHIPPING, L.DELIVERED, L.CANCE
 ALL_STATUS = STAT_COLS
 
 
-DETAIL_COLS = ['주문수집일', '주문일', '주문번호', '장바구니', '출고처', '상태', '출고지시', '배송중',
+DETAIL_COLS = ['주문수집일', '주문일', '주문번호', '장바구니', '출고처', '상태', 'QSM 배송준비', '출고지시', '배송중',
                '배송완료', '상품명', '옵션', '수량', '택배사', '분류', '송장번호', '최근 오류']
 _TS_COLS = ('주문수집일', '주문일', '출고지시', '배송중', '배송완료')
 
@@ -23,6 +23,8 @@ def to_frame(rows):
     df['출고처'] = df['route'].map(ROUTE_LABEL).fillna(df['route'])
     df['상태'] = df['status'].map(L.STATUS_LABEL).fillna(df['status'])
     df['분류'] = df['class_flag'].map(FLAG_LABEL).fillna(df['class_flag'])
+    # 배송준비 전환 확인 전에는 출고지시 불가(오발송 방지)
+    df['QSM 배송준비'] = df['qsm_stat'].astype(str).isin(['3', '4', '5']).map({True: '✅ 완료', False: '❌ 미완료'})
     # 송장번호: 큐텐에 등록한 값 우선, 없으면 국내 KSE 접수번호(K…) — 국내는 접수번호가 곧 송장번호
     df['송장번호'] = df['waybill'].where(df['waybill'].notna() & (df['waybill'] != ''), df['kse_k_no'])
     df = df.rename(columns={
@@ -73,6 +75,8 @@ def _collect_bar():
                            "(대시보드에는 이미 수집됨으로 남아 중복되지 않음).")
             elif res.get('ready_ok'):
                 st.caption(f"QSM 배송준비 전환 {res['ready_ok']}건 완료")
+            if res.get('ready_seen'):
+                st.caption(f"QSM 에서 이미 배송준비로 바뀐 주문 {res['ready_seen']}건 확인 → 출고지시 가능")
 
 
 def _stats_table(days: int):

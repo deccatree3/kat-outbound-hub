@@ -4,6 +4,10 @@
 수집하면 ledger 에 저장한 뒤 그 주문들을 QSM '배송준비'(상태 3)로 바꿔, 다음 수집에 다시 안 들어오게 한다
 (SetSellerCheckYN_V2, 발송예정일 = 수집일). 전환 실패 건은 신규주문으로 남아 다음 수집에 다시 들어오지만
 ledger 는 주문번호 키라 중복으로 쌓이지 않는다.
+
+오발송 방지: QSM 배송준비 전환이 확인된 주문(qsm_stat 3 이상)만 출고지시(KSE 배송접수·출고요청서) 대상.
+전환 실패(고객 취소요청·일시 오류 등)는 다음 수집 때 재시도, 그 사이 QSM 에서 직접 배송준비로
+바꾼 주문은 수집 때 상태 3 목록에서 확인해 완료 처리.
 """
 import datetime
 from typing import Dict, List
@@ -37,6 +41,20 @@ def fetch_qsm_orders(days: int = LOOKBACK_DAYS, stats=STATS) -> List[dict]:
                     rows.append(o)
         cur = nxt
     return rows
+
+
+READY_STATS = ('3', '4', '5')
+
+
+def is_qsm_ready(row: dict) -> bool:
+    """ledger 행이 QSM 배송준비 이상으로 확인됐나 (출고지시 가능 여부)."""
+    return str(row.get('qsm_stat') or '') in READY_STATS
+
+
+def split_ready(rows: List[dict]):
+    """(출고지시 가능, 배송준비 전환 미완료) 로 나눔."""
+    ok = [r for r in rows if is_qsm_ready(r)]
+    return ok, [r for r in rows if not is_qsm_ready(r)]
 
 
 def already_collected(order_nos: List[str]) -> Dict[str, str]:
@@ -87,19 +105,40 @@ def mark_ready_in_qsm(order_nos: List[str]) -> Dict:
     fails = [x for x in res.get('fail_order_nos', '').split(',') if x]
     oks = [o for o in order_nos if o not in set(fails)]
     if oks:
-        L.set_fields(oks, action='qsm_ready', qsm_stat='3')
+        L.set_fields(oks, action='qsm_ready', clear_error=True, qsm_stat='3')
     msg = f"{res.get('code')} {res.get('msg')}" if fails else ''
     for o in fails:
         L.record_error(o, 'qsm_ready', msg)
     return {'ok': len(oks), 'fail': len(fails), 'fail_msg': msg}
 
 
+def confirm_ready_elsewhere(new_order_nos, days: int = LOOKBACK_DAYS) -> int:
+    """전환 미완료로 남은 수집 주문 중, 이번 신규주문 목록에 없는 것(= QSM 에서 직접 배송준비로 바꿨거나
+    취소됨)을 QSM 배송준비 목록과 대조해 배송준비면 완료 처리. 처리 건수 반환."""
+    from db import qoo10_ledger as L
+    pending = [r['order_no'] for r in L.list_orders(statuses=[L.COLLECTED, L.HOLD], limit=5000)
+               if not is_qsm_ready(r) and r['order_no'] not in set(new_order_nos)]
+    if not pending:
+        return 0
+    ready_now = {str(o.get('orderNo')) for o in fetch_qsm_orders(days, stats=('3',))}
+    hit = [o for o in pending if o in ready_now]
+    if hit:
+        L.set_fields(hit, action='qsm_ready_seen', clear_error=True, qsm_stat='3')
+    return len(hit)
+
+
 def collect_and_save(days: int = LOOKBACK_DAYS, mark_ready: bool = True) -> Dict:
-    """수집 + 저장 + QSM 배송준비 전환.
-    반환: total/by_route/by_flag/mixed_packs/new/refreshed/kept/held/ready_ok/ready_fail/ready_msg"""
+    """수집 + 저장 + QSM 배송준비 전환(실패 건 재시도 포함).
+    반환: total/by_route/by_flag/mixed_packs/new/refreshed/kept/held/ready_ok/ready_fail/ready_msg/ready_seen"""
     rows = fetch_qsm_orders(days)
     summary = classify_and_save(rows)
     if mark_ready:
-        r = mark_ready_in_qsm([str(o.get('orderNo')) for o in rows if o.get('orderNo')])
+        nos = [str(o.get('orderNo')) for o in rows if o.get('orderNo')]
+        # 신규주문으로 남아 있는 건 전부 전환 시도 → 지난번 실패분 자동 재시도
+        r = mark_ready_in_qsm(nos)
         summary.update(ready_ok=r['ok'], ready_fail=r['fail'], ready_msg=r['fail_msg'])
+        try:
+            summary['ready_seen'] = confirm_ready_elsewhere(nos, days)
+        except Exception:
+            summary['ready_seen'] = 0
     return summary

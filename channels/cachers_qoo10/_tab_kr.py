@@ -118,6 +118,15 @@ def _section_outputs():
 
 def render():
     rows = L.list_orders(route='KR', statuses=[L.COLLECTED], include_raw=True, limit=2000)
+    # 오발송 방지: QSM 배송준비 전환이 확인된 주문만 대상 (고객 취소요청 등으로 전환 실패한 주문 제외)
+    from channels.cachers_qoo10.collect import split_ready
+    rows, not_ready = split_ready(rows)
+    if not_ready:
+        st.warning(f"⚠️ QSM 배송준비 전환이 안 된 주문 {len(not_ready)}건은 KSE 배송접수 대상에서 제외됩니다 "
+                   "(고객 취소요청·일시 오류 등). 다음 주문수집 때 다시 전환을 시도합니다.")
+        st.dataframe(pd.DataFrame([{'주문번호': r['order_no'], '장바구니': r.get('pack_no'),
+                                     '상품명': r.get('product_name'), '사유': r.get('last_error') or ''}
+                                    for r in not_ready]), hide_index=True)
     held = L.list_orders(route='KR', statuses=[L.HOLD], limit=2000)
     if held:
         st.warning(f"⚠️ 보류 {len(held)}건은 접수 대상에서 제외됩니다 (📊 주문현황에서 확인).")

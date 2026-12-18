@@ -228,14 +228,16 @@ def transition(order_nos: Iterable[str], to_status: str, action: str = '',
     return out
 
 
-def set_fields(order_nos: Iterable[str], action: str = '', **fields) -> int:
-    """상태는 그대로 두고 보조 칸만 갱신(예: qsm_stat='3'). 갱신 행 수 반환."""
+def set_fields(order_nos: Iterable[str], action: str = '', clear_error: bool = False, **fields) -> int:
+    """상태는 그대로 두고 보조 칸만 갱신(예: qsm_stat='3'). clear_error=True 면 최근 오류도 지움. 갱신 행 수 반환."""
     bad = set(fields) - _EXTRA_COLS
     if bad or not fields:
         raise ValueError(f'unsupported fields {bad or "(none)"}')
     ensure_schema()
     sets = [f'{k} = %s' for k in fields] + [
         'last_action = %s', "updated_at = (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Seoul')"]
+    if clear_error:
+        sets.append('last_error = NULL')
     sql = f"UPDATE {TABLE} SET {', '.join(sets)} WHERE order_no = ANY(%s)"
     conn = pg.connect()
     try:
