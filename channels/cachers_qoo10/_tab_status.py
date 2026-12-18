@@ -69,6 +69,10 @@ def _collect_summary_msg(res):
     if res.get('released'):
         msg += f" · 보류 해제 {res['released']}건"
     st.success(msg)
+    if res.get('stopped'):
+        st.error(f"⛔ 보류 {res.get('hold_total', 0)}건이 있어 중단했습니다 (QSM 배송준비 전환·출고지시 안 함). "
+                 "아래 '보류'에서 해결한 뒤 '주문수집 및 출고지시'를 다시 누르세요.")
+        return
     if res.get('ready_fail'):
         st.warning(f"QSM 배송준비 전환 실패 {res['ready_fail']}건 (성공 {res.get('ready_ok', 0)}건) — "
                    f"{res.get('ready_msg', '')}  \n실패 건은 다음 주문수집 때 전환을 다시 시도합니다.")
@@ -132,7 +136,8 @@ def _collect_dispatch():
                 st.session_state['q10u_col_result'] = collect_and_save()
             except Exception as ex:
                 st.session_state['q10u_col_result'] = {'error': str(ex)}
-        if 'error' not in st.session_state['q10u_col_result']:
+        col = st.session_state['q10u_col_result']
+        if 'error' not in col and not col.get('stopped'):
             try:
                 with st.spinner("출고지시 중 (QSM 재확인 → KSE 접수 → 파일 생성)..."):
                     st.session_state['q10u_dp_result'] = D.run()
@@ -205,10 +210,10 @@ def _hold_section():
     other = [r for r in held if r not in need_map]
     if other:
         st.error("택배사와 상품 매핑이 서로 다르거나(경로불일치) 양쪽에 매핑된(매핑충돌) 주문입니다. "
-                 "어드민 → 🔧 상품 매핑에서 정리 후 '주문수집'을 다시 누르면 자동 해제됩니다.")
+                 "어드민 → 🔧 상품 매핑에서 정리 후 '주문수집 및 출고지시'를 다시 누르면 자동 해제·진행됩니다.")
         st.dataframe(to_frame(other), hide_index=True, width="stretch")
     if need_map:
-        st.caption("SKU 매핑이 없는 상품입니다. 등록 후 '주문수집'을 다시 누르면 자동 해제됩니다.")
+        st.caption("SKU 매핑이 없는 상품입니다. 등록 후 '주문수집 및 출고지시'를 다시 누르면 자동 해제·진행됩니다.")
         from qoo10 import api_client as qapi
         from channels._qoo10_new_mapping import render_unknown_inline_mapping
         render_unknown_inline_mapping([qapi.api_response_to_qsm_dict(r['raw_json']) for r in need_map])

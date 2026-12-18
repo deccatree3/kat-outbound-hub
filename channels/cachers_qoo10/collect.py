@@ -1,7 +1,9 @@
 """통합 채널 주문수집 (UI 없음).
 
 기준은 QSM 배송상태: '신규주문'(상태 2) = 아직 수집 안 된 주문 = 수집 대상.
-수집하면 ledger 에 저장한 뒤 그 주문들을 QSM '배송준비'(상태 3)로 바꿔, 다음 수집에 다시 안 들어오게 한다
+분류에서 보류(매핑 없음·구성 불완전·경로 불일치 등, 장바구니 단위)가 하나라도 나오면 거기서 중단한다
+(배송준비 전환·출고지시 없음). 보류 주문은 신규주문으로 남으므로 매핑 정리 후 다시 누르면 처음부터 재판정.
+보류가 없으면 ledger 에 저장한 뒤 그 주문들을 QSM '배송준비'(상태 3)로 바꿔, 다음 수집에 다시 안 들어오게 한다
 (SetSellerCheckYN_V2, 발송예정일 = 수집일). 전환 실패 건은 신규주문으로 남아 다음 수집에 다시 들어오지만
 ledger 는 주문번호 키라 중복으로 쌓이지 않는다.
 
@@ -21,8 +23,8 @@ from channels.cachers_qoo10 import classify as C
 CHANNEL_JP = 'qoo10_japan'
 CHANNEL_KR = 'cachers_qoo10_kr'
 STATS = ('2',)        # 신규주문(배송요청)만 — 수집하면 배송준비로 바뀌어 빠짐
-LOOKBACK_DAYS = 60    # QSM API 는 조회기간 필수 → 미처리 신규주문을 전부 덮을 만큼 넉넉히
-CHUNK_DAYS = 30       # 기간 제한 대비 분할 조회
+LOOKBACK_DAYS = 30    # QSM API 는 조회기간 필수(없으면 -10001), 90일 이상은 거부(-10002) — 12-18 실조회
+CHUNK_DAYS = 89       # 30일이면 1회 조회
 
 
 def fetch_qsm_orders(days: int = LOOKBACK_DAYS, stats=STATS) -> List[dict]:
@@ -111,6 +113,7 @@ def classify_and_save(rows: List[dict], jp_map=None, kr_map=None) -> Dict:
         jp_map = m.load_for_channel(CHANNEL_JP, active_only=True)
     if kr_map is None:
         kr_map = m.load_for_channel(CHANNEL_KR, active_only=True)
+    # 보류 주문은 QSM 배송준비로 안 바꾸므로 신규주문으로 남아 매번 여기서 다시 판정된다(매핑되면 자동 해제).
     items = C.classify_orders(rows, jp_map, kr_map)
     prev = already_collected([it.order_no for it in items])
     new_items = [it for it in items if it.order_no not in prev]
@@ -166,16 +169,23 @@ def confirm_ready_elsewhere(new_order_nos, days: int = LOOKBACK_DAYS) -> int:
 def collect_and_save(days: int = LOOKBACK_DAYS, mark_ready: bool = True) -> Dict:
     """수집 + 저장 + QSM 배송준비 전환(실패 건 재시도 포함).
     반환: total/by_route/by_flag/mixed_packs/new/refreshed/kept/held/ready_ok/ready_fail/ready_msg/ready_seen"""
+    from db import qoo10_ledger as L
     rows = fetch_qsm_orders(days)
     summary = classify_and_save(rows)
+    # 보류가 하나라도 있으면 여기서 중단(배송준비 전환·출고지시 안 함) → 보류 해결 후 버튼 다시 누르면 처음부터 재판정.
+    # 기준 = 지금 QSM 신규주문 목록에 있는 보류 주문(취소 등으로 목록에서 빠진 옛 보류가 계속 막지 않게)
+    open_nos = {str(o.get('orderNo')) for o in rows}
+    held = [r for r in L.list_orders(statuses=[L.HOLD], limit=2000) if str(r['order_no']) in open_nos]
+    if held:
+        summary.update(stopped=True, hold_total=len(held))
+        return summary
     if mark_ready:
         nos = [str(o.get('orderNo')) for o in rows if o.get('orderNo')]
-        # 신규주문으로 남아 있는 건 중 아직 출고지시 전(수집·보류)만 전환 시도 → 지난번 실패분 자동 재시도.
+        # 신규주문으로 남아 있는 건 중 아직 출고지시 전(수집)만 전환 시도 → 지난번 실패분 자동 재시도.
         # 이미 출고지시된 주문(발송기한 경과로 전환 못 한 채 출고지시 → QSM 은 송장 등록 전까지 신규주문)은
         # 다시 시도하지 않는다(실패 알림·오류 기록 반복 방지, 송장 등록 시 배송중으로 넘어감).
-        from db import qoo10_ledger as L
         st_map = already_collected(nos)
-        nos = [o for o in nos if st_map.get(o) in (L.COLLECTED, L.HOLD)]
+        nos = [o for o in nos if st_map.get(o) == L.COLLECTED]
         r = mark_ready_in_qsm(nos)
         summary.update(ready_ok=r['ok'], ready_fail=r['fail'], ready_msg=r['fail_msg'])
         try:
