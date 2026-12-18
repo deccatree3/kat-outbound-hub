@@ -3,7 +3,7 @@ import pandas as pd
 import streamlit as st
 
 from db import qoo10_ledger as L
-from channels.cachers_qoo10._ui import section, section_title, section_rule
+from channels.cachers_qoo10._ui import section, section_header
 
 ROUTE_LABEL = {'KR': '국내', 'JP': '일본', 'UNKNOWN': '미정'}
 FLAG_LABEL = {'MATCH': '일치', 'MISMATCH': '경로불일치', 'NEED_MAPPING': 'SKU매핑필요',
@@ -130,13 +130,12 @@ def render():
         st.error("주문현황 테이블 준비 실패 (DB 연결 확인)")
         return
     _collect_bar()
-    st.divider()
 
-    h1, h2 = st.columns([4, 1])
-    section_title(h1, "일별 현황")
-    stat_days = int(h2.number_input("기간 (최근 N일)", min_value=1, max_value=365, value=30,
-                                    key="q10u_stat_days"))
-    section_rule()
+    right = section_header("일별 현황")
+    with right:
+        st.caption("기간(최근 N일)")
+        stat_days = int(st.number_input("기간 (최근 N일)", min_value=1, max_value=365, value=30,
+                                        key="q10u_stat_days", label_visibility="collapsed", width=110))
     _stats_table(stat_days)
 
     section("세부 주문내역")

@@ -15,7 +15,7 @@ from typing import Dict, List
 
 import streamlit as st
 
-from channels.cachers_qoo10._ui import section_title, section_rule
+from channels.cachers_qoo10._ui import section_header, refresh_button
 
 INQ_WARN_HOURS = 18          # 미답변 문의 경고 (큐텐 24시간 기한)
 LOOKBACK = 89               # QSM 조회기간 필수(클레임 최대 90일 미만) → '현재 열려 있는 건'을 넉넉히 덮는 기간
@@ -212,14 +212,14 @@ def _render_cards(s):
 
 def render():
     """통합 채널 상단 '요약' 섹션 — QSM 홈 요약판 형태(3칸 카드)."""
-    h1, h2, h3 = st.columns([4, 1.2, 0.5])
-    section_title(h1, "요약")
-    if h3.button("🔄", key="q10u_sum_refresh", help="QSM 다시 조회 (평소 5분마다 갱신)"):
-        collect_summary.clear()
+    right = section_header("요약")
+    with right:
+        sync_slot = st.empty()
+        if refresh_button("q10u_sum_refresh", help="QSM 다시 조회 (평소 5분마다 갱신)"):
+            collect_summary.clear()
     with st.spinner("QSM 현황 조회 중..."):
         s = collect_summary()
-    h2.caption(f"QSM 기준 {s['at']:%m-%d %H:%M}")
-    section_rule()
+    sync_slot.caption(f"QSM 기준 {s['at']:%m-%d %H:%M}")
     for e in s['errors']:
         st.warning(f"⚠️ {e}")
     _render_cards(s)
