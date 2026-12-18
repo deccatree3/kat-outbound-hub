@@ -156,7 +156,7 @@ def get_credentials_status() -> Dict:
     """
     db = load_credentials_from_db()
     creds = load_credentials()
-    configured = all([creds.get('api_key'), creds.get('user_id'), creds.get('password')])
+    configured = bool(creds.get('api_key'))   # 새 API ID 는 키만 발급(아이디·비번 불필요)
     exp = db.get('expires_at')
     days = None
     level = None
@@ -250,8 +250,10 @@ def is_reissued_key(api_key: Optional[str] = None) -> bool:
 
 
 def has_credentials() -> bool:
-    c = load_credentials()
-    return all((c['api_key'], c['user_id'], c['password']))
+    """API 호출 가능 여부 = API-Key 만 있으면 됨.
+    2026-12 큐텐 인증 변경으로 아이디·비밀번호는 API 호출에 쓰이지 않고(get_sak 가 키를 그대로 사용),
+    새 API ID 는 키만 발급된다(아이디 없음)."""
+    return bool(load_credentials().get('api_key'))
 
 
 def get_sak(api_key: Optional[str] = None,
