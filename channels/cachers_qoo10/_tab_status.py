@@ -157,15 +157,12 @@ def _redownload():
     """2) 최근 출고지시 다시 받기."""
     from channels.cachers_qoo10 import dispatch as D
     batches = L.dispatch_batches()
-    if not batches:
-        st.caption("아직 출고지시 기록이 없습니다.")
-        return
     lab = {b['tag']: f"{b['tag'][4:6]}-{b['tag'][6:8]} {b['tag'][9:11]}:{b['tag'][11:13]} · 국내 {b['kr']} · 일본 {b['jp']}"
            for b in batches}
     with tool_row():
-        tag = st.selectbox("출고지시", list(lab), format_func=lab.get, key="q10u_rd_tag",
-                           label_visibility="collapsed", width=320)
-        go = st.button("다시 받기", key="q10u_rd_go")
+        tag = st.selectbox("출고지시", list(lab) or ['없음'], format_func=lambda t: lab.get(t, t),
+                           key="q10u_rd_tag", label_visibility="collapsed", width=320, disabled=not batches)
+        go = st.button("다시 받기", key="q10u_rd_go", disabled=not batches)
     if go:
         with st.spinner("파일 다시 만드는 중..."):
             st.session_state['q10u_rd_result'] = (tag, D.rebuild(tag))
