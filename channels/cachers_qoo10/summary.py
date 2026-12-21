@@ -306,7 +306,7 @@ def _render_ontime(m):
         color = '#3e63dd' if ok else '#d93036'
         rate_s = '-' if rate is None else f"{rate * 100:.0f}%"
         st.markdown(
-            f"**배송준수 (추정)** <span style='color:#8b8d98;font-size:0.85em'>집계기간 "
+            f"**배송준수** <span style='color:#8b8d98;font-size:0.85em'>집계기간 "
             f"{m['start']:%Y.%m.%d} ~ {m['end']:%Y.%m.%d}</span><br>"
             f"정시발송 <b style='color:{color};font-size:1.3em'>{rate_s}</b> "
             f"<span style='color:#8b8d98'>(목표 {ONTIME_TARGET * 100:.0f}%)</span> · "
