@@ -71,7 +71,7 @@ def _collect_summary_msg(res):
     st.success(msg)
     if res.get('stopped'):
         st.error(f"⛔ 보류 {res.get('hold_total', 0)}건이 있어 중단했습니다 (QSM 배송준비 전환·출고지시 안 함). "
-                 "아래 '보류'에서 해결한 뒤 '주문수집 및 출고지시'를 다시 누르세요.")
+                 "아래 '보류'에서 해결한 뒤 '주문수집 + 출고요청서 다운로드'를 다시 누르세요.")
         return
     if res.get('ready_fail'):
         st.warning(f"QSM 배송준비 전환 실패 {res['ready_fail']}건 (성공 {res.get('ready_ok', 0)}건) — "
@@ -128,7 +128,7 @@ def _collect_dispatch():
     server = '테스트서버' if kse.load_credentials().get('use_test', True) else '실서버'
     st.caption(f"국내 KSE 배송접수 서버: {server}")
     b, _ = st.columns([2, 3])
-    if b.button("🚚 주문수집 및 출고지시", type="primary", width="stretch", key="q10u_cd_run",
+    if b.button("🚚 주문수집 + 출고요청서 다운로드", type="primary", width="stretch", key="q10u_cd_run",
                 disabled=not (qapi.has_credentials() and qapi.is_reissued_key())):
         st.session_state.pop('q10u_dp_result', None)
         with st.spinner("주문수집 중 (QSM 조회·저장·배송준비 전환)..."):
@@ -222,7 +222,7 @@ def _hold_tools():
     now = {it.order_no: it for it in C.classify_orders(raws, jp_map, kr_map)}
     todo = [now[r['order_no']] for r in held if r['order_no'] in now and not now[r['order_no']].auto_ok]
     n_done = len(held) - len(todo)
-    st.markdown(f"**⚠️ 보류 {len(held)}건** — 아래에서 해결한 뒤 '주문수집 및 출고지시'를 다시 누르세요")
+    st.markdown(f"**⚠️ 보류 {len(held)}건** — 아래에서 해결한 뒤 '주문수집 + 출고요청서 다운로드'를 다시 누르세요")
     if n_done:
         st.success(f"해결됨 {n_done}건" + (" — 남은 보류가 없으니 다시 누르면 진행됩니다" if not todo else ""))
     by = {}
