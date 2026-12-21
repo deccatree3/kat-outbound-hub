@@ -312,8 +312,6 @@ def _render_ontime(m):
             f"<span style='color:#8b8d98'>(목표 {ONTIME_TARGET * 100:.0f}%)</span> · "
             f"정시 {m['ontime']}건 / 전체발송 {m['evals']}건 · 발송지연 {len(m['late'])}건 · "
             f"전체일반발송 {m['total']}건", unsafe_allow_html=True)
-        st.caption("QSM API 주문으로 계산한 추정치입니다. QSM 판매자 평가 화면과 대조하며 기준을 보정 중 "
-                   f"(정시발송 집계 시작 {m['eval_start']:%m/%d}, 송장 등록일 기준).")
         if m['late']:
             last = max(x['집계 제외 예정일'] for x in m['late'])
             with st.expander(f"발송지연 {len(m['late'])}건 — 모두 집계에서 빠지는 날 {last}", expanded=False):
