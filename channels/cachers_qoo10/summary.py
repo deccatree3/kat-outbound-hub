@@ -59,6 +59,64 @@ def ship_delay(payment_dt, shipped_dt=None, today=None, hol=None):
     return dl, max(0, (today - dl).days), True
 
 
+# ── 배송준수(정시발송) — 큐텐 판매자 평가 추정 (QSM 화면과 대조하며 보정 중) ─────────
+# 근거: 2026-12-21 QSM 화면(집계 11/21~12/20: 정시 25 / 전체 39, 전체일반발송 56, 발송지연 14건 CSV)과
+#       QSM API 주문을 대조.
+#   · 집계기간 = 어제까지 30일. 기준 날짜 = 송장 등록일(상품발송일) — 발송가능일 기준과 이번엔 구분 안 됨.
+#     (주문일·결제일 기준은 53건이라 아님, 송장등록일·발송가능일은 56건 일치)
+#   · 정시발송 평가 대상 = 그중 송장 등록일이 EVAL_FIXED_START 이후인 주문(39건 일치).
+#     가설 A '11/26부터 집계 시작'(고정) 채택. 가설 B '시작일 +5일'이면 EVAL_START_LAG=5 로 바꾼다.
+#   · 지연 = 송장 등록 '날짜' > 큐텐 발송가능일 (시각 무관). 단위 = 주문번호. CSV 14건 주문번호까지 일치.
+#   · 금요일 결제는 큐텐이 하루 더 줌(관찰 2건, 반례 0건, 이유 미확인) → 평가 추정에만 반영.
+#     운영용 기한(ship_deadline)은 엄격한 쪽 그대로.
+ONTIME_WINDOW_DAYS = 30
+ONTIME_TARGET = 0.95
+EVAL_FIXED_START = _dt.date(2026, 11, 26)   # 가설 A
+EVAL_START_LAG = 0                           # 가설 B 면 5
+
+
+def judged_deadline(payment_dt: _dt.datetime, hol=None) -> _dt.date:
+    """큐텐이 평가에 쓰는 것으로 보이는 발송가능일 (금요일 결제 +1 영업일 추가)."""
+    hol = hol if hol is not None else _jp_holidays()
+    d = ship_deadline(payment_dt, hol)
+    if payment_dt.weekday() == 4:
+        d += _dt.timedelta(days=1)
+        while not _is_jp_bizday(d, hol):
+            d += _dt.timedelta(days=1)
+    return d
+
+
+def ontime_metrics(rows: List[dict], today: _dt.date, hol=None) -> Dict:
+    """QSM 주문(배송중·배송완료) → 큐텐 배송준수 추정치. 순수 함수."""
+    hol = hol if hol is not None else _jp_holidays()
+    end = today - _dt.timedelta(days=1)
+    start = end - _dt.timedelta(days=ONTIME_WINDOW_DAYS - 1)
+    eval_start = max(start + _dt.timedelta(days=EVAL_START_LAG), EVAL_FIXED_START)
+    seen, total, evals, late = set(), 0, 0, []
+    for r in rows:
+        no = str(r.get('orderNo'))
+        shp, pay = _parse(r.get('ShippingDate')), _parse(r.get('PaymentDate'))
+        if no in seen or not shp or not pay or not (start <= shp.date() <= end):
+            continue
+        seen.add(no)
+        total += 1
+        if shp.date() < eval_start:
+            continue
+        evals += 1
+        dl = judged_deadline(pay, hol)
+        if shp.date() > dl:
+            late.append({'주문번호': no, '장바구니': str(r.get('packNo') or ''),
+                         '택배사': r.get('DeliveryCompany') or '', '결제일': f"{pay:%Y-%m-%d %H:%M}",
+                         '발송가능일': dl.isoformat(), '송장 등록일': f"{shp:%Y-%m-%d %H:%M}",
+                         '지연일': (shp.date() - dl).days,
+                         '집계 제외 예정일': (shp.date() + _dt.timedelta(days=ONTIME_WINDOW_DAYS + 1)).isoformat(),
+                         '상품명': r.get('itemTitle') or ''})
+    late.sort(key=lambda x: x['송장 등록일'])
+    ontime = evals - len(late)
+    return {'start': start, 'end': end, 'eval_start': eval_start, 'total': total, 'evals': evals,
+            'ontime': ontime, 'rate': (ontime / evals) if evals else None, 'late': late}
+
+
 def _parse(s,fmts=('%Y-%m-%d %H:%M:%S', '%Y%m%d%H%M%S', '%Y-%m-%d %H:%M')):
     s = str(s or '').strip()
     for f in fmts:
@@ -128,6 +186,13 @@ def collect_summary() -> Dict:
         out['orders'] = o
     except Exception as ex:
         out['errors'].append(f'주문 조회: {ex}')
+
+    # 배송준수(추정) — 배송중·배송완료 주문. 조회일(주문일) 기준이라 집계기간보다 넉넉히.
+    try:
+        shipped = fetch_qsm_orders(days=ONTIME_WINDOW_DAYS + 31, stats=('4', '5'))
+        out['ontime'] = ontime_metrics(shipped, today)
+    except Exception as ex:
+        out['errors'].append(f'배송준수 조회: {ex}')
 
     # 클레임
     try:
@@ -228,3 +293,29 @@ def render():
     for e in s['errors']:
         st.warning(f"⚠️ {e}")
     _render_cards(s)
+    _render_ontime(s.get('ontime'))
+
+
+def _render_ontime(m):
+    """배송준수(정시발송) 추정 — QSM 판매자 평가 화면과 같은 숫자를 목표로 하는 추정치."""
+    if not m:
+        return
+    with st.container(border=True):
+        rate = m['rate']
+        ok = rate is None or rate >= ONTIME_TARGET
+        color = '#3e63dd' if ok else '#d93036'
+        rate_s = '-' if rate is None else f"{rate * 100:.0f}%"
+        st.markdown(
+            f"**배송준수 (추정)** <span style='color:#8b8d98;font-size:0.85em'>집계기간 "
+            f"{m['start']:%Y.%m.%d} ~ {m['end']:%Y.%m.%d}</span><br>"
+            f"정시발송 <b style='color:{color};font-size:1.3em'>{rate_s}</b> "
+            f"<span style='color:#8b8d98'>(목표 {ONTIME_TARGET * 100:.0f}%)</span> · "
+            f"정시 {m['ontime']}건 / 전체발송 {m['evals']}건 · 발송지연 {len(m['late'])}건 · "
+            f"전체일반발송 {m['total']}건", unsafe_allow_html=True)
+        st.caption("QSM API 주문으로 계산한 추정치입니다. QSM 판매자 평가 화면과 대조하며 기준을 보정 중 "
+                   f"(정시발송 집계 시작 {m['eval_start']:%m/%d}, 송장 등록일 기준).")
+        if m['late']:
+            last = max(x['집계 제외 예정일'] for x in m['late'])
+            with st.expander(f"발송지연 {len(m['late'])}건 — 모두 집계에서 빠지는 날 {last}", expanded=False):
+                import pandas as pd
+                st.dataframe(pd.DataFrame(m['late']), hide_index=True, width="stretch")
