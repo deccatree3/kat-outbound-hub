@@ -59,20 +59,20 @@ def ship_delay(payment_dt, shipped_dt=None, today=None, hol=None):
     return dl, max(0, (today - dl).days), True
 
 
-# ── 배송준수(정시발송) — 큐텐 판매자 평가 추정 (QSM 화면과 대조하며 보정 중) ─────────
-# 근거: 2026-12-21 QSM 화면(집계 11/21~12/20: 정시 25 / 전체 39, 전체일반발송 56, 발송지연 14건 CSV)과
-#       QSM API 주문을 대조.
-#   · 집계기간 = 어제까지 30일. 기준 날짜 = 송장 등록일(상품발송일) — 발송가능일 기준과 이번엔 구분 안 됨.
-#     (주문일·결제일 기준은 53건이라 아님, 송장등록일·발송가능일은 56건 일치)
-#   · 정시발송 평가 대상 = 그중 송장 등록일이 EVAL_FIXED_START 이후인 주문(39건 일치).
-#     가설 A '11/26부터 집계 시작'(고정) 채택. 가설 B '시작일 +5일'이면 EVAL_START_LAG=5 로 바꾼다.
+# ── 배송준수(정시발송) — 큐텐 판매자 평가 (API 없음 → QSM 주문으로 계산, QSM 화면과 대조하며 보정) ──
+# 대조 이력: 12-21 화면(표시 11/21~12/20) 정시 25/전체 39, 전체일반발송 56, 발송지연 CSV 14건
+#            12-22 화면(표시 11/22~12/21) 정시 25/전체 39, 전체일반발송 53
+#   · 실제로 세는 기간 = 결제일(또는 주문일 — 아직 구분 안 됨)이 '표시 기간보다 하루 앞선 30일'.
+#     (12-21: 11/20~12/19 → 56, 12-22: 11/21~12/20 → 53 둘 다 일치. 송장등록일·발송가능일 기준은 12-22 에 56 이라 탈락)
+#   · 정시발송 평가 대상 = 그중 송장 등록일이 EVAL_FIXED_START(11/26) 이후 (양일 39 일치).
+#     '표시 시작일+5일' 가설은 12-22 에 34 가 나와야 해서 탈락.
 #   · 지연 = 송장 등록 '날짜' > 큐텐 발송가능일 (시각 무관). 단위 = 주문번호. CSV 14건 주문번호까지 일치.
-#   · 금요일 결제는 큐텐이 하루 더 줌(관찰 2건, 반례 0건, 이유 미확인) → 평가 추정에만 반영.
+#   · 금요일 결제는 큐텐이 하루 더 줌(관찰 2건, 반례 0건, 이유 미확인) → 평가 계산에만 반영.
 #     운영용 기한(ship_deadline)은 엄격한 쪽 그대로.
 ONTIME_WINDOW_DAYS = 30
 ONTIME_TARGET = 0.95
-EVAL_FIXED_START = _dt.date(2026, 11, 26)   # 가설 A
-EVAL_START_LAG = 0                           # 가설 B 면 5
+ONTIME_COUNT_LAG = 1                         # 실제 집계 = 표시 기간보다 1일 앞
+EVAL_FIXED_START = _dt.date(2026, 11, 26)    # 정시발송 평가 대상 시작(송장 등록일)
 
 
 def judged_deadline(payment_dt: _dt.datetime, hol=None) -> _dt.date:
@@ -87,20 +87,21 @@ def judged_deadline(payment_dt: _dt.datetime, hol=None) -> _dt.date:
 
 
 def ontime_metrics(rows: List[dict], today: _dt.date, hol=None) -> Dict:
-    """QSM 주문(배송중·배송완료) → 큐텐 배송준수 추정치. 순수 함수."""
+    """QSM 주문(배송중·배송완료) → 큐텐 배송준수. 순수 함수."""
     hol = hol if hol is not None else _jp_holidays()
-    end = today - _dt.timedelta(days=1)
+    end = today - _dt.timedelta(days=1)                       # QSM 표시 기간
     start = end - _dt.timedelta(days=ONTIME_WINDOW_DAYS - 1)
-    eval_start = max(start + _dt.timedelta(days=EVAL_START_LAG), EVAL_FIXED_START)
+    lag = _dt.timedelta(days=ONTIME_COUNT_LAG)
+    c_start, c_end = start - lag, end - lag                   # 실제 세는 기간(결제일)
     seen, total, evals, late = set(), 0, 0, []
     for r in rows:
         no = str(r.get('orderNo'))
         shp, pay = _parse(r.get('ShippingDate')), _parse(r.get('PaymentDate'))
-        if no in seen or not shp or not pay or not (start <= shp.date() <= end):
+        if no in seen or not shp or not pay or not (c_start <= pay.date() <= c_end):
             continue
         seen.add(no)
         total += 1
-        if shp.date() < eval_start:
+        if shp.date() < EVAL_FIXED_START:
             continue
         evals += 1
         dl = judged_deadline(pay, hol)
@@ -109,11 +110,11 @@ def ontime_metrics(rows: List[dict], today: _dt.date, hol=None) -> Dict:
                          '택배사': r.get('DeliveryCompany') or '', '결제일': f"{pay:%Y-%m-%d %H:%M}",
                          '발송가능일': dl.isoformat(), '송장 등록일': f"{shp:%Y-%m-%d %H:%M}",
                          '지연일': (shp.date() - dl).days,
-                         '집계 제외 예정일': (shp.date() + _dt.timedelta(days=ONTIME_WINDOW_DAYS + 1)).isoformat(),
+                         '집계 제외 예정일': (pay.date() + lag + _dt.timedelta(days=ONTIME_WINDOW_DAYS + 1)).isoformat(),
                          '상품명': r.get('itemTitle') or ''})
     late.sort(key=lambda x: x['송장 등록일'])
     ontime = evals - len(late)
-    return {'start': start, 'end': end, 'eval_start': eval_start, 'total': total, 'evals': evals,
+    return {'start': start, 'end': end, 'total': total, 'evals': evals,
             'ontime': ontime, 'rate': (ontime / evals) if evals else None, 'late': late}
 
 
