@@ -24,7 +24,8 @@ if os.path.join(_BASE, "db") not in sys.path:
     sys.path.insert(0, os.path.join(_BASE, "db"))
 import pg
 
-# Outbound 51컬럼 순서 (헤더는 2줄 합침: 日本語\n영문코드)
+# Outbound 55컬럼 순서 (헤더는 2줄 합침: 日本語\n영문코드)
+# 2026-12-28 KSE 최신 양식 적용: ADDRESS3·CODPRICE·ORADDRESS3·PRODUCTLOT 4컬럼 추가(51→55)
 OUTBOUND_HEADERS = [
     ("倉庫コード", "CTKEY"),
     ("荷主コード", "OWKEY"),
@@ -52,10 +53,12 @@ OUTBOUND_HEADERS = [
     ("郵便番号コード", "ZCKEY"),
     ("基本住所", "ADDRESS1"),
     ("詳細住所", "ADDRESS2"),
+    ("詳細住所2", "ADDRESS3"),
     ("都市", "CITY"),
     ("都道府県(州)", "STATE"),
     ("配送会社", "DLCOMPANY"),
     ("注文配送運賃タイプ", "ODPAYTYPE"),
+    ("代引き金額", "CODPRICE"),
     ("配達指定日", "DLDATE"),
     ("配達時間帯", "DLTIME"),
     ("注文担当者", "OR_USER_ID"),
@@ -67,6 +70,7 @@ OUTBOUND_HEADERS = [
     ("注文先郵便番号", "ORZCKEY"),
     ("注文先基本住所", "ORADDRESS1"),
     ("注文先詳細住所", "ORADDRESS2"),
+    ("注文先詳細住所2", "ORADDRESS3"),
     ("注文先都市", "ORCITY"),
     ("注文先都道府県(州)", "ORSTATE"),
     ("単位原価", "COSTPRICE"),
@@ -77,6 +81,7 @@ OUTBOUND_HEADERS = [
     ("コメント2", "COMMENTS2"),
     ("TC/DC", "ATTRIBUTE1"),
     ("一般/保税", "ATTRIBUTE2"),
+    ("Product LOT", "PRODUCTLOT"),
 ]
 
 
