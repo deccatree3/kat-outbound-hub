@@ -343,6 +343,23 @@ def list_by_tag(tag: str, route: Optional[str] = None) -> List[dict]:
         conn.close()
 
 
+def day_seq(tag: str, route: str) -> int:
+    """그 날짜(tag 앞 8자리) route 출고지시 묶음 중 tag 가 몇 번째인지(1부터) = 파일명 'N차'.
+    tag 가 아직 없으면 마지막+1."""
+    ensure_schema()
+    sql = (f"SELECT DISTINCT dispatch_tag FROM {TABLE} "
+           f"WHERE route = %s AND dispatch_tag LIKE %s AND dispatch_tag <= %s")
+    conn = pg.connect(autocommit=True)
+    try:
+        with conn.cursor() as cur:
+            cur.execute(sql, [route, tag[:8] + '\\_%', tag])
+            tags = {r[0] for r in cur.fetchall()}
+    finally:
+        conn.close()
+    tags.add(tag)
+    return len(tags)
+
+
 def stuck(days: int = 2, statuses: Iterable[str] = (COLLECTED, DISPATCHED)) -> List[dict]:
     """지연 감지: 해당 상태로 마지막 변경 후 N일 이상 정체된 건."""
     ensure_schema()

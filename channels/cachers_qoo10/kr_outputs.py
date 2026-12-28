@@ -114,6 +114,7 @@ def build_kr_outputs(rows: List[dict], work_date: datetime.date, sequence,
         n_orders = len({r.get('고객주문번호') for r in daone_rows if r.get('고객주문번호')})
         n_qty = sum(int(r.get('주문수량', 0) or 0) for r in daone_rows)
         suffix = f"(주문건수 {n_orders}, 주문수량 {n_qty})"
+        out['suffix'] = suffix   # ZIP 폴더명에도 붙인다(기존 국내 채널과 동일)
         out['files'].append((f"{yymmdd}_{tag}발주서_큐텐국내{suffix}.xlsx",
                              build_kse_kr_order_xlsx(daone_rows)))
         out['files'].append((f"{yymmdd}_{tag}패킹리스트_큐텐국내{suffix}.xlsx",

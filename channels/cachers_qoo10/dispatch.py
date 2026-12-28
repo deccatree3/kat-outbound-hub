@@ -32,7 +32,8 @@ def pending(route: str) -> Dict[str, List[dict]]:
 
 
 def run(lane: str = '') -> Dict:
-    """출고지시. 날짜·시각 = 지금(KST). 파일명 구분은 차수 대신 출고지시 시각(HHMM)."""
+    """출고지시. 날짜·시각 = 지금(KST). 국내 파일명 = 기존 국내 채널과 동일('N차' = 그날 국내 출고지시 순번),
+    일본 출고요청서 파일명은 출고지시 시각(HHMM)."""
     from utils.timezone import kst_now
     now = kst_now()
     day, seq = now.date(), now.strftime('%H%M')
@@ -92,12 +93,13 @@ def _run_kr(rows: List[dict], day, seq, lane, tag) -> Dict:
             res['waybill'] = {'error': str(ex)}
     if res['created']:
         done = L.list_orders(route='KR', order_nos=res['created'], include_raw=True, limit=2000)
-        built = KO.build_kr_outputs(done, day, seq, lane)
+        n = L.day_seq(tag, 'KR')   # 파일명 'N차' = 그날 국내 출고지시 몇 번째(기존 국내 채널과 동일 이름)
+        built = KO.build_kr_outputs(done, day, n, lane)
         res['unknown'] = built.get('unknown') or []
         res['missing_glyphs'] = built.get('missing_glyphs') or {}
         if built.get('files'):
             from channels._bulk_download import build_zip
-            folder = f"{day.strftime('%y%m%d')}_{seq}_큐텐국내"
+            folder = f"{day.strftime('%y%m%d')}_{n}차_큐텐국내{built.get('suffix', '')}"
             res['zip'] = (f"{folder}.zip", build_zip(built['files'], folder=folder))
             res['files'] = [n for n, _ in built['files']]
     return res
@@ -155,10 +157,11 @@ def rebuild(tag: str) -> Dict:
     out = {'kr_zip': None, 'jp_files': [], 'unknown': [], 'jp_missing': []}
     kr_rows = L.list_by_tag(tag, 'KR')
     if kr_rows:
-        built = KO.build_kr_outputs(kr_rows, day, hhmm, '')
+        n = L.day_seq(tag, 'KR')
+        built = KO.build_kr_outputs(kr_rows, day, n, '')
         out['unknown'] = built.get('unknown') or []
         if built.get('files'):
-            folder = f"{day.strftime('%y%m%d')}_{hhmm}_큐텐국내"
+            folder = f"{day.strftime('%y%m%d')}_{n}차_큐텐국내{built.get('suffix', '')}"
             out['kr_zip'] = (f"{folder}.zip", build_zip(built['files'], folder=folder))
     api_orders = [r['raw_json'] for r in L.list_by_tag(tag, 'JP') if r.get('raw_json')]
     if api_orders:
