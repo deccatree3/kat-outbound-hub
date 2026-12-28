@@ -106,25 +106,6 @@ def _collect_dispatch():
     from channels.cachers_qoo10.collect import collect_and_save
     from qoo10 import api_client as qapi
     from qoo10 import kse_kr_client as kse
-    p_kr, p_jp = D.pending('KR'), D.pending('JP')
-    n_kr, n_jp = len(p_kr['ready']), len(p_jp['ready'])
-    excluded = []
-    for route, p in (('국내', p_kr), ('일본', p_jp)):
-        for r in p['not_ready']:
-            excluded.append({'출고처': route, '주문번호': r['order_no'], '사유': r.get('last_error') or 'QSM 배송준비 전환 안 됨'})
-        for r in p['dup']:
-            excluded.append({'출고처': route, '주문번호': r['order_no'], '사유': '이미 출고요청서에 들어간 주문(중복 방지)'})
-        for r in p['held']:
-            excluded.append({'출고처': route, '주문번호': r['order_no'], '사유': '보류(아래 보류에서 처리)'})
-    if n_kr or n_jp or excluded:
-        st.caption(f"이전 수집분 출고지시 대기: 국내 {n_kr}건 · 일본 {n_jp}건" + (f" · 제외 {len(excluded)}건" if excluded else ""))
-    if n_kr or n_jp:
-        with st.expander("대기 주문 보기", expanded=False):
-            st.dataframe(_pending_table(p_kr, p_jp), hide_index=True, width="stretch")
-    if excluded:
-        with st.expander(f"⚠️ 출고지시 제외 {len(excluded)}건", expanded=False):
-            st.dataframe(pd.DataFrame(excluded), hide_index=True, width="stretch")
-
     server = '테스트서버' if kse.load_credentials().get('use_test', True) else '실서버'
     st.caption(f"국내 KSE 배송접수 서버: {server}")
     b, _ = st.columns([2, 3])
@@ -281,15 +262,6 @@ def render():
     _collect_dispatch()
     subsection("2) 최근 출고지시 다시 받기")
     _redownload()
-
-
-def _pending_table(p_kr, p_jp):
-    rows = []
-    for route, p in (('국내', p_kr), ('일본', p_jp)):
-        for r in p['ready']:
-            rows.append({'출고처': route, '주문번호': r['order_no'], '장바구니': r.get('pack_no'),
-                         '상품명': r.get('product_name'), '옵션': r.get('product_option'), '수량': r.get('qty')})
-    return pd.DataFrame(rows)
 
 
 def _dispatch_result(res):
