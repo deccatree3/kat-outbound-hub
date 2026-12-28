@@ -11,6 +11,9 @@ from typing import Dict, List, Optional, Tuple
 
 from qoo10 import kse_kr_client as kse
 
+# 쉽먼트 라벨 오른쪽 위 라인코드 — KSE OMS 원본 라벨(캐처스) 표기 'L3' (2026-12-28 원본 대조로 확정)
+DEFAULT_LANE = 'L3'
+
 
 def _raw(r: dict) -> dict:
     raw = r.get('raw_json') or {}
@@ -82,7 +85,7 @@ def labels_from_ledger(rows: List[dict], date: datetime.date, lane: str = '',
         h = rs[0]
         labels.append({
             'order_no': h.get('order_no'), 'pack_no': pack, 'box_seq': '1/1',
-            'date': date.strftime('%Y-%m-%d'), 'lane': lane, 'k_no': h.get('kse_k_no'),
+            'date': date.strftime('%Y-%m-%d'), 'lane': lane or DEFAULT_LANE, 'k_no': h.get('kse_k_no'),
             'shipper': shipper, 'region': region_code(h.get('region') or ''),
             'items': [{'name': r.get('product_name') or '', 'option': r.get('product_option') or '',
                        'qty': r.get('qty') or 1} for r in rs],
