@@ -1,7 +1,7 @@
 """통합 채널 상단 요약 (QSM 홈 요약판 같은 현황) — QSM API 읽기만.
 
 집계
-  주문/배송  결제대기(QSM 상태1) · 신규주문(2) · 배송준비(3) — 국내/일본 분리
+  주문/배송  결제대기(QSM 상태1) · 신규주문(2) · 배송준비(3) · 배송중(4) — 국내/일본 분리
              발송기한: 결제일(일본 비영업일이면 다음 영업일) +1 일본 영업일. 그날까지 QSM 송장이 없으면 큐텐 '발송지연'.
              → 상태 2·3 주문 중 기한 오늘 / 기한 경과
   클레임     현재 요청·진행 중인 취소/반품/교환(완료 제외) — GetClaimInfo_V3, 조회기간 89일(API 한도)
@@ -172,8 +172,8 @@ def collect_summary() -> Dict:
     # 주문/배송
     try:
         hol = _jp_holidays()
-        o = {k: {KR: 0, JP: 0} for k in ('wait', 'new', 'ready', 'due_later', 'due_today', 'overdue')}
-        for stat, key in (('1', 'wait'), ('2', 'new'), ('3', 'ready')):
+        o = {k: {KR: 0, JP: 0} for k in ('wait', 'new', 'ready', 'shipping', 'due_later', 'due_today', 'overdue')}
+        for stat, key in (('1', 'wait'), ('2', 'new'), ('3', 'ready'), ('4', 'shipping')):
             for r in fetch_qsm_orders(days=LOOKBACK, stats=(stat,)):
                 route = carrier_route(r.get('DeliveryCompany') or '')
                 route = route if route in (KR, JP) else JP
@@ -252,6 +252,7 @@ def _render_cards(s):
         if o:
             st.markdown(_sub('주문') + _row('결제대기', _sum2(o['wait'])) + _row('신규주문', _sum2(o['new']), True)
                         + _sub('배송') + _row('배송준비', _sum2(o['ready']))
+                        + _row('배송중', _sum2(o.get('shipping')))
                         + _sub('발송기한') + _row('여유', _sum2(o['due_later']))
                         + _row('오늘', _sum2(o['due_today']), True)
                         + _row('경과', _sum2(o['overdue']), True), unsafe_allow_html=True)

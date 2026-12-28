@@ -86,10 +86,12 @@ def _auto_download(items, key):
     import json
 
     import streamlit.components.v1 as components
+    import time
     files = [{'name': n, 'b64': base64.b64encode(b).decode('ascii')} for n, b in items if b]
     if not files:
         return
-    components.html(f"""<script>
+    # nonce: 같은 파일을 다시 받을 때도 내용이 달라져야 Streamlit 이 스크립트를 다시 실행한다
+    components.html(f"""<!-- {key} {time.time_ns()} --><script>
 (function(){{ const files = {json.dumps(files)};
   files.forEach((f, i) => setTimeout(() => {{
     const a = window.parent.document.createElement('a');
@@ -144,26 +146,22 @@ def _redownload():
     with tool_row():
         tag = st.selectbox("출고지시", list(lab) or ['없음'], format_func=lambda t: lab.get(t, t),
                            key="q10u_rd_tag", label_visibility="collapsed", width=320)
-        go = st.button("다시 받기", key="q10u_rd_go", disabled=not batches)
+        go = st.button("다운로드", key="q10u_rd_go", disabled=not batches)
     if go:
-        with st.spinner("파일 다시 만드는 중..."):
-            st.session_state['q10u_rd_result'] = (tag, D.rebuild(tag))
+        with st.spinner("파일 만드는 중..."):
+            r = D.rebuild(tag)
+        st.session_state['q10u_rd_result'] = (tag, r)
+        # 누를 때마다 바로 자동 다운로드(파일명 버튼 없음 — 다시 받으려면 '다운로드'를 다시 누른다)
+        _auto_download(([r['kr_zip']] if r.get('kr_zip') else []) + list(r.get('jp_files', [])), 'rd')
     got = st.session_state.get('q10u_rd_result')
     if got and got[0] == tag:
         r = got[1]
         if r.get('unknown'):
-            st.error(f"다원 SKU 매핑 없는 상품 {len(r['unknown'])}건 — 매핑 등록 후 다시 받기")
+            st.error(f"다원 SKU 매핑 없는 상품 {len(r['unknown'])}건 — 매핑 등록 후 다시 다운로드")
         if r.get('jp_missing'):
-            st.error(f"일본 상품 매핑 없는 주문 {len(r['jp_missing'])}건 — 일본 출고요청서를 만들지 않았습니다(매핑 등록 후 다시 받기)")
-        with tool_row():
-            if r.get('kr_zip'):
-                n, d = r['kr_zip']
-                st.download_button(f"📦 {n}", data=d, file_name=n, mime="application/zip", key="q10u_rd_kr")
-            for i, (n, d) in enumerate(r.get('jp_files', [])):
-                st.download_button(f"📥 {n}", data=d, file_name=n, key=f"q10u_rd_jp{i}",
-                                   mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+            st.error(f"일본 상품 매핑 없는 주문 {len(r['jp_missing'])}건 — 일본 출고요청서를 만들지 않았습니다(매핑 등록 후 다시 다운로드)")
         if not r.get('kr_zip') and not r.get('jp_files'):
-            st.caption("다시 받을 파일이 없습니다.")
+            st.caption("받을 파일이 없습니다.")
 
 
 def _stats_table(days: int):
