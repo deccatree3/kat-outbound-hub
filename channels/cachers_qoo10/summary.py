@@ -8,7 +8,7 @@
   고객문의   현재 미답변(S1) — CSCenter.GetInquiryMessage, 문의 후 경과시간(24h 기한)
   ※ QSM API 는 조회기간이 필수라 '현재 기준'을 최근 89일로 덮는다.
 
-화면: 3칸 카드(시안 A 채택, 2026-12-18). 0 이 아닌 항목은 줄 강조 + 숫자 배지.
+화면: 3칸 카드(시안 A 채택, 2026-12-18). 숫자만 색 표시(줄 강조·배지는 12-28 롤백).
 """
 import datetime as _dt
 from typing import Dict, List
@@ -230,16 +230,10 @@ def _sum2(d):
 
 
 def _row(label, val, alert=False):
-    """0 이면 흐리게, 0 이 아니면 줄 전체 강조(경고 항목=빨강, 그 외=파랑) + 숫자 배지."""
-    if not val:
-        return (f"<div style='display:flex;justify-content:space-between;padding:4px 6px;color:#9a9ba3'>"
-                f"<span>{label}</span><span>0</span></div>")
-    fg, bg = ('#d93036', '#feecec') if alert else ('#3e63dd', '#edf1fe')
-    return (f"<div style='display:flex;justify-content:space-between;align-items:center;padding:4px 6px;"
-            f"margin:2px 0;border-radius:6px;background:{bg};border-left:4px solid {fg}'>"
-            f"<b style='color:{fg}'>{label}</b>"
-            f"<span style='background:{fg};color:#fff;font-weight:700;border-radius:10px;padding:0 9px;"
-            f"min-width:22px;text-align:center'>{val}</span></div>")
+    """숫자만 색 표시 (줄 강조·배지 없음 — 12-28 사용자 요청으로 최초 시안 A 표기로 롤백)."""
+    color = '#e5484d' if (alert and val) else ('#5b5bd6' if val else '#8b8d98')
+    return (f"<div style='display:flex;justify-content:space-between;padding:3px 0'>"
+            f"<span>{label}</span><b style='color:{color}'>{val}</b></div>")
 
 
 def _sub(title):
