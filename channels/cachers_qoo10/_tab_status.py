@@ -143,10 +143,16 @@ def _redownload():
     batches = L.dispatch_batches()
     lab = {b['tag']: f"{b['tag'][4:6]}-{b['tag'][6:8]} {b['tag'][9:11]}:{b['tag'][11:13]} · 국내 {b['kr']} · 일본 {b['jp']}"
            for b in batches}
-    with tool_row():
-        tag = st.selectbox("출고지시", list(lab) or ['없음'], format_func=lambda t: lab.get(t, t),
-                           key="q10u_rd_tag", label_visibility="collapsed", width=320)
-        go = st.button("다운로드", key="q10u_rd_go", disabled=not batches)
+    # 기본 = '내역 선택'(미선택). 내역 없으면 펼쳤을 때 '내역 없음' 한 줄. 내역 고르면 버튼이 빨간색(primary).
+    # 버튼 모양 = 1) 의 '주문수집 + 출고요청서 다운로드' 와 동일(columns [2,3] 왼쪽 칸, width stretch)
+    NONE = '__none__'
+    b, _ = st.columns([2, 3])
+    tag = b.selectbox("출고지시", list(lab) or [NONE], index=None, placeholder="내역 선택",
+                      format_func=lambda t: '내역 없음' if t == NONE else lab.get(t, t),
+                      key="q10u_rd_tag", label_visibility="collapsed")
+    picked = tag in lab
+    go = b.button("다운로드", type="primary" if picked else "secondary", width="stretch",
+                  key="q10u_rd_go", disabled=not picked)
     if go:
         with st.spinner("파일 만드는 중..."):
             r = D.rebuild(tag)
