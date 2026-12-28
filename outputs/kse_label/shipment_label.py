@@ -3,10 +3,10 @@
 KSE OMS 가 주는 쉽먼트 라벨(예: 261202_1차_KSE쉽먼트라벨.pdf, mPDF 생성)과 같은 배치.
 값은 전부 데이터 입력이며, 바코드는 KSE 접수번호(K번호)를 CODE128 로 그린다.
 
-폰트(한글·일본어): 확정 전이라 교체 가능하게 둔다.
-  - font_path 인자 > 환경변수 KSE_LABEL_FONT > 설치된 Noto Sans KR > 레포 NanumGothic(일본어 일부 누락)
-  - 원본은 Arial Unicode MS. 원본 PDF에서 뽑은 서브셋은 41글자뿐이라 사용 불가 —
-    전체 ARIALUNI.TTF 를 확보하면 font_path 로 지정.
+폰트: 원본은 Arial Unicode MS(상용 — 레포 배포 불가). 가장 비슷한 무료 조합으로 대체(2026-12-28 결정):
+  - 영문·숫자 = Helvetica (Arial 과 글자 폭 동일, PDF 기본 폰트)
+  - 한글·일본어 = 레포 번들 Noto Sans KR Regular (OFL, 한글+가나+한자 포함)
+  - 순서: font_path 인자 > 환경변수 KSE_LABEL_FONT > 레포 Noto Sans KR > 레포 NanumGothic(일본어 누락)
 
 코너(qoo10jp + KSE 로고 + 国際エキスプレス)는 원본에서 뜬 이미지 assets/kse_corner.png.
 
@@ -38,10 +38,26 @@ ITEM_BLOCK_H = 28.4             # 품목 1건(상품명+옵션 2줄) 높이
 TEXT_MAX_W = 374.9 - 19.8       # 상품명 줄 최대 폭
 
 _FONT_CANDIDATES = [
-    r'C:/Windows/Fonts/NotoSansKR-VF.ttf',
-    '/usr/share/fonts/truetype/noto/NotoSansKR-Regular.ttf',
+    os.path.join(_HERE, 'NotoSansKR-Regular.ttf'),
     os.path.join(_HERE, 'NanumGothic.ttf'),
 ]
+LATIN = 'Helvetica'   # ASCII 구간은 이 폰트로(원본 Arial 폭과 동일)
+
+
+def _runs(s: str, cjk: str):
+    """문자열을 (폰트, 조각) 구간으로 — ASCII 는 Helvetica, 그 밖은 CJK 폰트."""
+    out = []
+    for ch in s:
+        f = LATIN if ord(ch) < 128 or cjk == LATIN else cjk
+        if out and out[-1][0] == f:
+            out[-1][1] += ch
+        else:
+            out.append([f, ch])
+    return out
+
+
+def _width(s: str, cjk: str, size: float) -> float:
+    return sum(pdfmetrics.stringWidth(t, f, size) for f, t in _runs(s, cjk))
 _registered: Dict[str, str] = {}
 
 
@@ -60,14 +76,14 @@ def resolve_font(font_path: Optional[str] = None) -> str:
 
 
 def _default_bold(font_path: str) -> float:
-    # Noto/Nanum 기본 굵기가 원본(Arial Unicode MS)보다 얇아 살짝 보정
-    return 0.0 if 'arialuni' in os.path.basename(font_path or '').lower() else 0.22
+    # Noto Regular·Helvetica 는 원본 굵기와 비슷 → 보정 없음. Nanum 만 얇아 살짝 보정
+    return 0.22 if 'nanum' in os.path.basename(font_path or '').lower() else 0.0
 
 
 def _fit(s: str, font: str, size: float, max_w: float) -> str:
-    if pdfmetrics.stringWidth(s, font, size) <= max_w:
+    if _width(s, font, size) <= max_w:
         return s
-    while s and pdfmetrics.stringWidth(s + '…', font, size) > max_w:
+    while s and _width(s + '…', font, size) > max_w:
         s = s[:-1]
     return s + '…'
 
@@ -85,24 +101,24 @@ def build_shipment_label_pdf(labels: List[dict], font_path: Optional[str] = None
         return H - y
 
     def txt(x, y1, size, font, s, center=False, stroke=0.0):
+        """font 가 CJK 폰트면 ASCII 구간은 Helvetica 로 섞어 찍는다."""
         yb = H - y1 + 0.2 * size
+        runs = _runs(s, font) if font == cjk else [[font, s]]
+        x0 = x - (sum(pdfmetrics.stringWidth(t, f, size) for f, t in runs) / 2 if center else 0)
         c.setFillColorRGB(0, 0, 0)
+        # Tr(렌더모드)·선굵기는 그래픽 상태라 이후 글자에 새지 않도록 save/restore
+        c.saveState()
+        to = c.beginText()
+        to.setTextOrigin(x0, yb)
         if stroke > 0:
-            # Tr(렌더모드)·선굵기는 그래픽 상태라 이후 글자에 새지 않도록 save/restore
-            c.saveState()
-            to = c.beginText()
-            to.setFont(font, size)
             to.setTextRenderMode(2)
             c.setLineWidth(stroke)
             c.setStrokeColorRGB(0, 0, 0)
-            x0 = x - (pdfmetrics.stringWidth(s, font, size) / 2 if center else 0)
-            to.setTextOrigin(x0, yb)
-            to.textLine(s)
-            c.drawText(to)
-            c.restoreState()
-        else:
-            c.setFont(font, size)
-            (c.drawCentredString if center else c.drawString)(x, yb, s)
+        for f, t in runs:
+            to.setFont(f, size)
+            to.textOut(t)
+        c.drawText(to)
+        c.restoreState()
 
     for lb in labels:
         box_seq = str(lb.get('box_seq') or '1/1')
