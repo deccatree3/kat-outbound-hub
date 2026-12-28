@@ -105,6 +105,20 @@ def _collect_dispatch():
     from channels.cachers_qoo10 import dispatch as D
     from channels.cachers_qoo10.collect import collect_and_save
     from qoo10 import api_client as qapi
+    from channels.cachers_qoo10.summary import new_order_counts
+    # 버튼 누르기 전 확인용 — 위 '요약'과 같은 값(같은 캐시·같은 기준시각)의 QSM 신규주문 건수
+    try:
+        cnt, at = new_order_counts()
+    except Exception:
+        cnt, at = None, None
+    if cnt is None:
+        st.caption("QSM 신규주문 건수 조회 실패 — 요약 새로고침 후 확인")
+    else:
+        def _n(v):
+            return f"<b style='color:{'#5b5bd6' if v else '#8b8d98'}'>{v}</b>"
+        st.markdown(f"<div style='font-size:15px;margin:2px 0 8px'>QSM 신규주문: 국내 {_n(cnt['KR'])}건 · "
+                    f"일본 {_n(cnt['JP'])}건 <span style='color:#8b8d98;font-size:13px'>(요약 기준 {at:%m-%d %H:%M})"
+                    f"</span></div>", unsafe_allow_html=True)
     b, _ = st.columns([2, 3])
     if b.button("주문수집 + 출고요청서 다운로드", type="primary", width="stretch", key="q10u_cd_run",
                 disabled=not (qapi.has_credentials() and qapi.is_reissued_key())):

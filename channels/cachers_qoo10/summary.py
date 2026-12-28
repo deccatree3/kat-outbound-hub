@@ -276,10 +276,26 @@ def _render_cards(s):
             st.caption('조회 실패')
 
 
+def _refresh_all():
+    collect_summary.clear()
+    st.session_state['q10u_sum_full_rerun'] = True
+
+
+def new_order_counts():
+    """요약과 같은 값(같은 캐시)의 QSM 신규주문 건수 → ({'KR': n, 'JP': n}, 기준시각) / 실패 시 (None, 기준시각)."""
+    from channels.cachers_qoo10.classify import KR, JP
+    s = collect_summary()
+    o = s.get('orders')
+    return ({'KR': o['new'][KR], 'JP': o['new'][JP]} if o else None), s['at']
+
+
 @st.fragment
 def render():
     """통합 채널 상단 '요약' 섹션 (독립 구역: 새로고침은 요약만 다시 그림) — QSM 홈 요약판 형태(3칸 카드)."""
     section("요약")
+    # 새로고침은 화면 전체를 다시 그린다 — 아래 '1) 주문수집/출고지시'의 신규주문 건수도 같은 요약 값을 쓰므로
+    if st.session_state.pop('q10u_sum_full_rerun', False):
+        st.rerun(scope="app")
     # [새로고침][QSM 기준 시각] — 조회 중엔 같은 자리에서 [도는 아이콘(버튼과 같은 크기)][QSM 조회 중...]
     with tool_row("center"):
         btn_slot = st.empty()
@@ -289,7 +305,7 @@ def render():
     s = collect_summary()
     with btn_slot:
         refresh_button("q10u_sum_refresh", help="QSM 다시 조회 (평소 5분마다 갱신)",
-                       on_click=collect_summary.clear)
+                       on_click=_refresh_all)
     status_text(f"QSM 기준 {s['at']:%m-%d %H:%M}", target=text_slot)
     for e in s['errors']:
         st.warning(f"⚠️ {e}")
