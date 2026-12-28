@@ -181,7 +181,7 @@ def build_shipment_label_pdf(labels: List[dict], font_path: Optional[str] = None
             stroke=bs)
         txt(368.5, 19.4, 8, 'Helvetica', str(lb.get('date', '')))
         txt(399.7, 27.9, 8, 'Helvetica', str(lb.get('lane', '')))
-        txt(46.0, 58.9, 20, 'Helvetica-Bold', 'KSE')
+        txt(46.1, 56.75, 20, 'Helvetica-Bold', 'KSE')   # 원본 실측 위치(12-28)
 
         k_no = str(lb.get('k_no', ''))
         bx0, by0, bx1, by1 = BARCODE
@@ -201,9 +201,10 @@ def build_shipment_label_pdf(labels: List[dict], font_path: Optional[str] = None
 
         txt(17.0, 263.2, 9, cjk, str(lb.get('shipper') or '캐처스'), stroke=bs)
         txt(212.6, 274.8, 9, 'Helvetica', box_seq)
-        txt(323.7, 268.8, 11, 'Helvetica', str(lb.get('region', '')))
-        c.setLineWidth(0.8)
-        c.rect(320.0, ry(270.0), 15.0, 18.0, stroke=1, fill=0)
+        # 지역(E/W) 글자 + 상자 — 원본 실측(12-28): 상자 19.85pt 정사각, 선 0.55pt
+        txt(323.8, 267.7, 11, 'Helvetica', str(lb.get('region', '')))
+        c.setLineWidth(0.55)
+        c.rect(317.55, ry(272.15), 19.85, 19.85, stroke=1, fill=0)
 
         if os.path.exists(CORNER_IMG):
             x0, y0, x1, y1 = CORNER
