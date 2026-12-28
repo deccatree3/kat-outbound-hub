@@ -170,7 +170,7 @@ def collect_summary() -> Dict:
     # 주문/배송
     try:
         hol = _jp_holidays()
-        o = {k: {KR: 0, JP: 0} for k in ('wait', 'new', 'ready', 'due_today', 'overdue')}
+        o = {k: {KR: 0, JP: 0} for k in ('wait', 'new', 'ready', 'due_later', 'due_today', 'overdue')}
         for stat, key in (('1', 'wait'), ('2', 'new'), ('3', 'ready')):
             for r in fetch_qsm_orders(days=LOOKBACK, stats=(stat,)):
                 route = carrier_route(r.get('DeliveryCompany') or '')
@@ -184,6 +184,8 @@ def collect_summary() -> Dict:
                             o['overdue'][route] += 1
                         elif dl == today:
                             o['due_today'][route] += 1
+                        else:
+                            o['due_later'][route] += 1
         out['orders'] = o
     except Exception as ex:
         out['errors'].append(f'주문 조회: {ex}')
@@ -248,6 +250,7 @@ def _render_cards(s):
         if o:
             st.markdown(_sub('주문') + _row('결제대기', _sum2(o['wait'])) + _row('신규주문', _sum2(o['new']), True)
                         + _sub('배송') + _row('배송준비', _sum2(o['ready']))
+                        + _row('발송기한 여유', _sum2(o['due_later']))
                         + _row('발송기한 오늘', _sum2(o['due_today']), True)
                         + _row('발송기한 경과', _sum2(o['overdue']), True), unsafe_allow_html=True)
         else:
