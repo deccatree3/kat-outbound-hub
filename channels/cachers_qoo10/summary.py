@@ -250,9 +250,9 @@ def _render_cards(s):
         if o:
             st.markdown(_sub('주문') + _row('결제대기', _sum2(o['wait'])) + _row('신규주문', _sum2(o['new']), True)
                         + _sub('배송') + _row('배송준비', _sum2(o['ready']))
-                        + _row('발송기한 여유', _sum2(o['due_later']))
-                        + _row('발송기한 오늘', _sum2(o['due_today']), True)
-                        + _row('발송기한 경과', _sum2(o['overdue']), True), unsafe_allow_html=True)
+                        + _sub('발송기한') + _row('여유', _sum2(o['due_later']))
+                        + _row('오늘', _sum2(o['due_today']), True)
+                        + _row('경과', _sum2(o['overdue']), True), unsafe_allow_html=True)
         else:
             st.caption('조회 실패')
     with cols[1].container(border=True):
