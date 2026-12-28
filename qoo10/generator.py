@@ -294,7 +294,8 @@ def normalize_order_date(qsm_date: str) -> str:
         return digits[:8] if len(digits) >= 8 else qsm_date
 
 
-def generate_outbound_rows(qsm_rows: List[Dict], mappings: Dict) -> Tuple[List[Dict], List[Dict], List[Dict]]:
+def generate_outbound_rows(qsm_rows: List[Dict], mappings: Dict,
+                           ship_date: Optional[datetime.date] = None) -> Tuple[List[Dict], List[Dict], List[Dict]]:
     """
     QSM detail 행들 → Outbound 행들 변환.
     Power Query 로직 준수:
@@ -306,7 +307,8 @@ def generate_outbound_rows(qsm_rows: List[Dict], mappings: Dict) -> Tuple[List[D
       6. 주소는 VBA CleanSpecialChars 적용 (★ ◆ 등 제거)
     반환: (출고 행들, 미매핑/에러 행들, 주소 정제 변경 이력)
     """
-    today = datetime.date.today().strftime('%Y%m%d')
+    # 出庫予定日: 기본 오늘. 다시 받기(rebuild)는 원래 출고지시 날짜를 넘긴다.
+    today = (ship_date or datetime.date.today()).strftime('%Y%m%d')
     outbound_rows = []
     errors = []
     addr_changes = []  # 정제로 변경된 주소 목록 (사용자 확인용)

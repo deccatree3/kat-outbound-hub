@@ -153,6 +153,8 @@ def _redownload():
         r = got[1]
         if r.get('unknown'):
             st.error(f"다원 SKU 매핑 없는 상품 {len(r['unknown'])}건 — 매핑 등록 후 다시 받기")
+        if r.get('jp_missing'):
+            st.error(f"일본 상품 매핑 없는 주문 {len(r['jp_missing'])}건 — 일본 출고요청서를 만들지 않았습니다(매핑 등록 후 다시 받기)")
         with tool_row():
             if r.get('kr_zip'):
                 n, d = r['kr_zip']

@@ -143,14 +143,16 @@ def _run_jp(rows: List[dict], day, seq, tag) -> Dict:
 
 
 def rebuild(tag: str) -> Dict:
-    """최근 출고지시 다시 받기 — tag('YYYYMMDD_HHMM') 묶음의 국내 ZIP(주문 기록으로 같은 이름·내용 재생성)
-    + 일본 출고요청서(만들 때 저장한 파일 그대로)."""
+    """최근 출고지시 다시 받기 — tag('YYYYMMDD_HHMM') 묶음을 주문 기록으로 다시 만든다.
+    국내 ZIP·일본 출고요청서 모두 현재 양식·현재 상품 매핑 기준(일본도 2026-12-28부터 재생성 — 저장 파일 사용 안 함)."""
     from channels.cachers_qoo10 import kr_outputs as KO
     from channels._bulk_download import build_zip
+    from db import mapping as M
+    from qoo10 import api_client as qapi
     from qoo10 import generator as qgen
     day = datetime.datetime.strptime(tag[:8], '%Y%m%d').date()
     hhmm = tag[9:13]
-    out = {'kr_zip': None, 'jp_files': [], 'unknown': []}
+    out = {'kr_zip': None, 'jp_files': [], 'unknown': [], 'jp_missing': []}
     kr_rows = L.list_by_tag(tag, 'KR')
     if kr_rows:
         built = KO.build_kr_outputs(kr_rows, day, hhmm, '')
@@ -158,10 +160,14 @@ def rebuild(tag: str) -> Dict:
         if built.get('files'):
             folder = f"{day.strftime('%y%m%d')}_{hhmm}_큐텐국내"
             out['kr_zip'] = (f"{folder}.zip", build_zip(built['files'], folder=folder))
-    bids = sorted({int(r['brief_id']) for r in L.list_by_tag(tag, 'JP') if r.get('brief_id')})
-    for bid in bids:
-        f = qgen.load_brief_outbound(bid)
-        if f:
-            data, name = f if isinstance(f[0], (bytes, bytearray, memoryview)) else (f[1], f[0])
-            out['jp_files'].append((name, bytes(data)))
+    api_orders = [r['raw_json'] for r in L.list_by_tag(tag, 'JP') if r.get('raw_json')]
+    if api_orders:
+        qsm_rows = qgen.parse_qsm_csv(qapi.build_detail_csv_bytes(api_orders))
+        out_rows, errors, _ = qgen.generate_outbound_rows(qsm_rows, qgen.load_mappings(), ship_date=day)
+        kr_active = M.load_for_channel('cachers_qoo10_kr', active_only=True)
+        out['jp_missing'] = [e for e in errors if e['원인'] == '상품 매핑 없음'
+                             and (e['상품명'], e['옵션정보']) not in kr_active]
+        if out_rows and not out['jp_missing']:
+            out['jp_files'].append((f"Outbound_ship_conf_btoc_{day.strftime('%Y%m%d')}_{hhmm}.xlsx",
+                                    qgen.build_outbound_xlsx(out_rows)))
     return out
