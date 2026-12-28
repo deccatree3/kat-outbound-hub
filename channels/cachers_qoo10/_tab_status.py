@@ -62,8 +62,6 @@ def _collect_summary_msg(res):
         return
     msg = (f"신규 수집 {res['total']}건 (국내 {res['by_route'].get('KR', 0)} · "
            f"일본 {res['by_route'].get('JP', 0)})")
-    if res.get('already'):
-        msg += f" · 이미 수집된 주문 {res['already']}건 제외"
     if res.get('held'):
         msg += f" · ⚠️ 보류 {res['held']}건"
     if res.get('released'):
