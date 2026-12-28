@@ -144,10 +144,10 @@ def _redownload():
     lab = {b['tag']: f"{b['tag'][4:6]}-{b['tag'][6:8]} {b['tag'][9:11]}:{b['tag'][11:13]} · 국내 {b['kr']} · 일본 {b['jp']}"
            for b in batches}
     # 기본 = '내역 선택'(미선택). 내역 없으면 펼쳤을 때 '내역 없음' 한 줄. 내역 고르면 버튼이 빨간색(primary).
-    # 버튼 모양 = 1) 의 '주문수집 + 출고요청서 다운로드' 와 동일(columns [2,3] 왼쪽 칸, width stretch)
+    # 버튼 모양 = 1) 의 '주문수집 + 출고요청서 다운로드' 와 동일(전체의 2/5 폭, width stretch). 드롭다운 오른쪽에 둔다.
     NONE = '__none__'
-    b, _ = st.columns([2, 3])
-    tag = b.selectbox("출고지시", list(lab) or [NONE], index=None, placeholder="내역 선택",
+    s, b, _ = st.columns([2, 2, 1], vertical_alignment="center")
+    tag = s.selectbox("출고지시", list(lab) or [NONE], index=None, placeholder="내역 선택",
                       format_func=lambda t: '내역 없음' if t == NONE else lab.get(t, t),
                       key="q10u_rd_tag", label_visibility="collapsed")
     picked = tag in lab
