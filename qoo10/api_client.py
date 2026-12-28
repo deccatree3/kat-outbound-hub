@@ -516,7 +516,7 @@ def set_seller_check_yn(sak: str,
             "method": "ShippingBasic.SetSellerCheckYN_V2",
             "key": sak,
             "OrderNo": ono,
-            "ShippingDate": sd,
+            "EstShipDt": sd,   # 사양서 항목명(발송예정일). 12/8부터 필수 — 누락 시 -10010(-10016)
         }
         try:
             # 원본(POST)이 단건일 때 실제 동작 검증됨(QSM 상태 변경 확인).
