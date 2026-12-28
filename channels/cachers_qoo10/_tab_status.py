@@ -105,9 +105,6 @@ def _collect_dispatch():
     from channels.cachers_qoo10 import dispatch as D
     from channels.cachers_qoo10.collect import collect_and_save
     from qoo10 import api_client as qapi
-    from qoo10 import kse_kr_client as kse
-    server = '테스트서버' if kse.load_credentials().get('use_test', True) else '실서버'
-    st.caption(f"국내 KSE 배송접수 서버: {server}")
     b, _ = st.columns([2, 3])
     if b.button("주문수집 + 출고요청서 다운로드", type="primary", width="stretch", key="q10u_cd_run",
                 disabled=not (qapi.has_credentials() and qapi.is_reissued_key())):
