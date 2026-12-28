@@ -21,7 +21,6 @@ from typing import Dict, List, Optional
 from reportlab.pdfgen import canvas
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
-from reportlab.graphics.barcode import code128
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 CORNER_IMG = os.path.join(_HERE, 'assets', 'kse_corner.png')
@@ -29,11 +28,11 @@ CORNER_IMG = os.path.join(_HERE, 'assets', 'kse_corner.png')
 W, H = 425.2, 283.46            # 150mm x 100mm (pt)
 CORNER = (339.5, 235.5, 414.5, 273.0)   # x0, y0, x1, y1 (top-left 기준)
 MM = 72 / 25.4
-# KSE 자체 팩킹라벨 규격(help.kseoms.com/self_packing_label): 바코드 폭 60~80mm, 높이 10~20mm,
-# 좌우 여백 5mm 이상, 번호와 3mm 이상. → 바 폭 70mm·높이 12mm(상품명 줄과 안 겹치게), 여백은 바 바깥에 확보.
-BAR_W_MM, BAR_H_MM = 70.0, 12.0
-_BC_CX = (141.7 + 381.0) / 2
-BARCODE = (_BC_CX - BAR_W_MM * MM / 2, 34.0 + 8.5, _BC_CX + BAR_W_MM * MM / 2, 34.0 + 8.5 + BAR_H_MM * MM)
+# 바코드 = KSE OMS 원본 라벨과 동일 위치·크기(2026-12-28 원본 katchers_20261228144920_L3.pdf 실측):
+# 폭 239.5pt(84.5mm) · 높이 42.6pt(15.0mm). 인코딩도 원본과 같게(code128_values) → 막대가 원본과 겹침.
+# (12/17엔 KSE 자체 팩킹라벨 규격 60~80mm 에 맞춰 70mm 로 했으나, 사용자 결정으로 원본과 동일하게)
+BARCODE = (141.7, 34.0, 381.2, 76.6)    # x0, y0(top), x1, y1(bottom) — top-left 기준 pt
+K_TEXT = (266.6, 33.2)                  # 바코드 위 K번호 글자 가운데 x, 기준선 y(원본 실측)
 ITEM_BLOCK_H = 28.4             # 품목 1건(상품명+옵션 2줄) 높이
 TEXT_MAX_W = 374.9 - 19.8       # 상품명 줄 최대 폭
 
@@ -54,6 +53,56 @@ def _runs(s: str, cjk: str):
         else:
             out.append([f, ch])
     return out
+
+
+def code128_values(s: str) -> List[int]:
+    """KSE 원본 라벨과 같은 방식의 CODE128 심볼값(시작·체크·정지 포함).
+    원본 K2612285929610 = [StartA, 'K', →C, 26,12,28,59,29,61, →A, '0', 체크, Stop] (2026-12-28 원본 디코드).
+    규칙: 문자는 A세트(ASCII 32~95)·없으면 B세트, 숫자 4자리 이상 연속이면 짝수 자리만큼 C세트."""
+    def digit_run(i):
+        j = i
+        while j < len(s) and s[j].isdigit():
+            j += 1
+        return j - i
+
+    def set_for(ch):
+        return 'A' if 32 <= ord(ch) <= 95 else 'B'
+
+    vals, cur, i = [], None, 0
+    while i < len(s):
+        n = digit_run(i)
+        if n >= 4 or (n >= 2 and i == 0 and n == len(s)):
+            n -= n % 2
+            if cur != 'C':
+                vals.append(105 if cur is None else 99)
+                cur = 'C'
+            for k in range(i, i + n, 2):
+                vals.append(int(s[k:k + 2]))
+            i += n
+            continue
+        want = set_for(s[i])
+        if cur != want:
+            vals.append({'A': 103, 'B': 104}[want] if cur is None else {'A': 101, 'B': 100}[want])
+            cur = want
+        vals.append(ord(s[i]) - 32 if want == 'B' or ord(s[i]) >= 32 else ord(s[i]) + 64)
+        i += 1
+    vals.append((vals[0] + sum(k * v for k, v in enumerate(vals[1:], 1))) % 103)
+    return vals + [106]
+
+
+def draw_code128(c, s: str, x0: float, y_bottom: float, width: float, height: float) -> None:
+    """code128_values 로 막대를 직접 그린다 — 전체 폭 width 에 맞춰 1칸 굵기 결정."""
+    from reportlab.graphics.barcode.code128 import _patterns
+    elems = []
+    for v in code128_values(s):
+        elems += ['abcd'.index(ch.lower()) + 1 for ch in _patterns[v]]
+    unit = width / sum(elems)
+    x = x0
+    c.setFillColorRGB(0, 0, 0)
+    for k, e in enumerate(elems):
+        if k % 2 == 0:   # 짝수 번째 = 막대, 홀수 = 간격
+            c.rect(x, y_bottom, e * unit, height, stroke=0, fill=1)
+        x += e * unit
 
 
 def _width(s: str, cjk: str, size: float) -> float:
@@ -136,13 +185,9 @@ def build_shipment_label_pdf(labels: List[dict], font_path: Optional[str] = None
 
         k_no = str(lb.get('k_no', ''))
         bx0, by0, bx1, by1 = BARCODE
-        txt((bx0 + bx1) / 2, 34.2, 10, 'Helvetica-Bold', k_no, center=True)
+        txt(K_TEXT[0], K_TEXT[1], 10, 'Helvetica-Bold', k_no, center=True)
         if k_no:
-            probe = code128.Code128(k_no, barHeight=by1 - by0, barWidth=1.0, humanReadable=False,
-                                    quiet=False)
-            code128.Code128(k_no, barHeight=by1 - by0, barWidth=(bx1 - bx0) / probe.width,
-                            humanReadable=False, quiet=False
-                            ).drawOn(c, bx0, ry(by1))
+            draw_code128(c, k_no, bx0, ry(by1), bx1 - bx0, by1 - by0)
 
         for i, it in enumerate(items):
             off = i * ITEM_BLOCK_H
