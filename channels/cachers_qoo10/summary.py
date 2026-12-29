@@ -7,7 +7,8 @@
   클레임     현재 요청·진행 중인 취소/반품/교환(완료 제외) — GetClaimInfo_V3, 조회기간 89일(API 한도)
   고객문의   현재 미답변(S1) — CSCenter.GetInquiryMessage, 문의 후 경과시간(24h 기한)
   KSE 국내   새 문의(미열람)·답변 필요·기타 화물 이슈(getIssueOverview, CS 등록일 99일)
-             미입고 = 최근 14일 접수 중 KSE 창고 입고 전(A10~A70). 어제 이전 접수분은 빨강 + K번호 표시
+             미입고(입고지연 추정) = 최근 14일 접수 중 KSE 창고 입고 전(A10~A70)이고 접수일+2 한국 영업일이 된 건
+             → 빨강 + K번호 표시 (inbound_late_from)
              (물류센터 '출고완료' 보고 후 실제 택배 집하 안 된 경우 — 12-29 CJ 미집하 사례)
   ※ QSM API 는 조회기간이 필수라 '현재 기준'을 최근 89일로 덮는다.
 
@@ -134,6 +135,25 @@ def _parse(s,fmts=('%Y-%m-%d %H:%M:%S', '%Y%m%d%H%M%S', '%Y-%m-%d %H:%M')):
     return None
 
 
+def _kr_bizday(d: _dt.date, hol) -> bool:
+    return d.weekday() < 5 and d not in hol
+
+
+def inbound_late_from(reg_date: _dt.date, hol=None) -> _dt.date:
+    """KSE 입고지연 판단 시작일 = 배송접수일 + 2 한국 영업일 (2026-12-29 사용자 기준).
+    정상 = 접수(물류센터 발송) 다음 영업일 KSE 창고 도착. 그날까지 입고 안 되면 그다음 영업일부터 지연.
+    예) 금 접수 → 월 도착 정상 → 화요일부터 지연 / 월 접수 → 화 도착 → 수요일부터 지연."""
+    if hol is None:
+        import holidays
+        hol = holidays.KR(years=[reg_date.year, reg_date.year + 1])
+    d, n = reg_date, 0
+    while n < 2:
+        d += _dt.timedelta(days=1)
+        if _kr_bizday(d, hol):
+            n += 1
+    return d
+
+
 def claim_bucket(claim_status: str):
     """('cancel'|'return'|'exchange', 'open'|'done') 또는 None."""
     s = str(claim_status or '')
@@ -234,7 +254,7 @@ def collect_summary() -> Dict:
         from qoo10 import kse_kr_client as kk
         iss = kk.issue_overview(today=today)
         nr = kk.not_received(days=KSE_NR_DAYS, today=today)
-        late = [x for x in nr if x['reg_date'] < today]
+        late = [x for x in nr if today >= inbound_late_from(x['reg_date'])]
         if late:
             try:
                 info = kk.get_orders([x['k_no'] for x in late])
@@ -247,7 +267,7 @@ def collect_summary() -> Dict:
             'need_reply': iss.get('NEED_REPLY', {}).get('count', 0),
             'other': {kk.ISSUE_LABELS.get(k, k): v['count'] for k, v in iss.items()
                       if k not in ('UNREAD', 'NEED_REPLY') and v['count']},
-            'nr': len(nr), 'nr_late': late,
+            'nr_late': late,
         }
     except Exception as ex:
         out['errors'].append(f'KSE 조회: {ex}')
@@ -305,7 +325,7 @@ def _render_cards(s):
         st.markdown("**KSE 국내**")
         if k:
             html = (_sub('문의') + _row('새 문의', k['unread'], True) + _row('답변 필요', k['need_reply'], True)
-                    + _sub('화물') + _row('미입고', k['nr']) + _row('미입고 (어제 이전 접수)', len(k['nr_late']), True))
+                    + _sub('화물') + _row('미입고 (입고지연 추정)', len(k['nr_late']), True))
             for label, n in k['other'].items():
                 html += _row(label, n, True)
             st.markdown(html, unsafe_allow_html=True)
