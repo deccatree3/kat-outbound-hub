@@ -5,12 +5,12 @@ name: 큐텐 신규주문 알림 (09:30)
 # ⚠️ GH Actions schedule 은 수 시간 지연·회차 누락이 잦다 → '정시' 실행은 Supabase pg_cron 이
 #    workflow_dispatch 로 09:30 KST 에 호출(scripts/setup_kse_dispatch_cron.py, 그룹 new_order).
 #    그날 첫 성공 1회만 발송(DB hub_alert_log) → 아래 GitHub schedule(보조)과 겹쳐도 중복 발송 없음.
-# 🚫 통합 채널 운영 전 — 예약 실행 꺼둠(사용자 지시 2026-12-17). 운영 시작 시:
-#    ① python scripts/setup_kse_dispatch_cron.py --enable new_order  ② 아래 schedule 주석 해제(보조)
+# ✅ 2026-12-29 운영 시작 — pg_cron 그룹 켬 + 아래 GitHub schedule(보조) 해제. 끄려면:
+#    ① python scripts/setup_kse_dispatch_cron.py --disable new_order  ② 아래 schedule 다시 주석 처리
 on:
-  # schedule:
-  #   - cron: '30 0 * * *'    # 09:30 KST (보조)
-  #   - cron: '0 1 * * *'     # 10:00 KST (보조 재시도)
+  schedule:
+    - cron: '30 0 * * *'    # 09:30 KST (보조)
+    - cron: '0 1 * * *'     # 10:00 KST (보조 재시도)
   workflow_dispatch:
     inputs:
       force:

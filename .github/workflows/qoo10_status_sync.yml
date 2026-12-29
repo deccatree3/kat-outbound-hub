@@ -7,18 +7,18 @@ name: 큐텐 배송상태 반영 (통합 채널)
 # ⚠️ GH Actions schedule 은 수 시간 지연·회차 누락이 잦다 → '정시' 실행은 Supabase pg_cron 이
 #    workflow_dispatch 로 호출(scripts/setup_kse_dispatch_cron.py, 그룹 status_sync). 아래 schedule 은 보조.
 # 새 큐텐 API ID(재발급 키)일 때만 동작, 구형 키면 스크립트가 바로 종료.
-# 🚫 통합 채널 운영 전 — 예약 실행 꺼둠(사용자 지시 2026-12-17). 운영 시작 시:
-#    ① python scripts/setup_kse_dispatch_cron.py --enable status_sync  ② 아래 schedule 주석 해제(보조)
+# ✅ 2026-12-29 운영 시작 — pg_cron 그룹 켬 + 아래 GitHub schedule(보조) 해제. 끄려면:
+#    ① python scripts/setup_kse_dispatch_cron.py --disable status_sync  ② 아래 schedule 다시 주석 처리
 on:
-  # schedule:
-  #   - cron: '30 0 * * *'    # 09:30 KST
-  #   - cron: '0 3 * * *'     # 12:00 KST
-  #   - cron: '0 6 * * *'     # 15:00 KST
-  #   - cron: '40 8 * * *'    # 17:40 KST
-  #   - cron: '40 11 * * *'   # 20:40 KST
-  #   - cron: '40 14 * * *'   # 23:40 KST
-  #   - cron: '40 21 * * *'   # 06:40 KST
-  #   - cron: '40 23 * * *'   # 08:40 KST
+  schedule:
+    - cron: '30 0 * * *'    # 09:30 KST
+    - cron: '0 3 * * *'     # 12:00 KST
+    - cron: '0 6 * * *'     # 15:00 KST
+    - cron: '40 8 * * *'    # 17:40 KST
+    - cron: '40 11 * * *'   # 20:40 KST
+    - cron: '40 14 * * *'   # 23:40 KST
+    - cron: '40 21 * * *'   # 06:40 KST
+    - cron: '40 23 * * *'   # 08:40 KST
   workflow_dispatch: {}
 
 concurrency:
