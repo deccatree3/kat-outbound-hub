@@ -8,7 +8,7 @@
   고객문의   현재 미답변(S1) — CSCenter.GetInquiryMessage, 문의 후 경과시간(24h 기한)
   KSE 국내   새 문의(미열람)·답변 필요·기타 화물 이슈(getIssueOverview, CS 등록일 99일)
              미입고(입고지연 추정) = 최근 14일 접수 중 KSE 창고 입고 전(A10~A70)이고 접수일+2 한국 영업일이 된 건
-             → 빨강 + K번호 표시 (inbound_late_from)
+             → 건수만 빨강 표시 (inbound_late_from)
              (물류센터 '출고완료' 보고 후 실제 택배 집하 안 된 경우 — 12-29 CJ 미집하 사례)
   ※ QSM API 는 조회기간이 필수라 '현재 기준'을 최근 89일로 덮는다.
 
@@ -255,13 +255,6 @@ def collect_summary() -> Dict:
         iss = kk.issue_overview(today=today)
         nr = kk.not_received(days=KSE_NR_DAYS, today=today)
         late = [x for x in nr if today >= inbound_late_from(x['reg_date'])]
-        if late:
-            try:
-                info = kk.get_orders([x['k_no'] for x in late])
-                for x in late:
-                    x['pack'] = str((info.get(x['k_no']) or {}).get('PackageNo') or '')
-            except Exception:
-                pass
         out['kse'] = {
             'unread': iss.get('UNREAD', {}).get('count', 0),
             'need_reply': iss.get('NEED_REPLY', {}).get('count', 0),
@@ -329,9 +322,6 @@ def _render_cards(s):
             for label, n in k['other'].items():
                 html += _row(label, n, True)
             st.markdown(html, unsafe_allow_html=True)
-            for x in k['nr_late']:
-                pack = f" · 장바구니 {x['pack']}" if x.get('pack') else ''
-                st.caption(f"{x['k_no']}{pack} · {x['reg_date']:%m-%d} 접수 — 물류센터 실제 출고(택배 집하) 확인")
         else:
             st.caption('조회 실패')
 
