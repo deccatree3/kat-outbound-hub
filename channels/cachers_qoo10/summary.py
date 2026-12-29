@@ -6,6 +6,9 @@
              → 상태 2·3 주문 중 기한 오늘 / 기한 경과
   클레임     현재 요청·진행 중인 취소/반품/교환(완료 제외) — GetClaimInfo_V3, 조회기간 89일(API 한도)
   고객문의   현재 미답변(S1) — CSCenter.GetInquiryMessage, 문의 후 경과시간(24h 기한)
+  KSE 국내   새 문의(미열람)·답변 필요·기타 화물 이슈(getIssueOverview, CS 등록일 99일)
+             미입고 = 최근 14일 접수 중 KSE 창고 입고 전(A10~A70). 어제 이전 접수분은 빨강 + K번호 표시
+             (물류센터 '출고완료' 보고 후 실제 택배 집하 안 된 경우 — 12-29 CJ 미집하 사례)
   ※ QSM API 는 조회기간이 필수라 '현재 기준'을 최근 89일로 덮는다.
 
 화면: 3칸 카드(시안 A 채택, 2026-12-18). 숫자만 색 표시(줄 강조·배지는 12-28 롤백).
@@ -19,6 +22,7 @@ from channels.cachers_qoo10._ui import section, tool_row, refresh_button, SPIN_H
 
 INQ_WARN_HOURS = 18          # 미답변 문의 경고 (큐텐 24시간 기한)
 LOOKBACK = 89               # QSM 조회기간 필수(클레임 최대 90일 미만) → '현재 열려 있는 건'을 넉넉히 덮는 기간
+KSE_NR_DAYS = 14            # KSE 미입고 조회 범위(접수일 최근 14일)
 
 
 # ── 발송기한 (순수 함수) ───────────────────────────────────────────
@@ -224,6 +228,29 @@ def collect_summary() -> Dict:
                       'warn': sum(1 for a in ages if a >= INQ_WARN_HOURS)}
     except Exception as ex:
         out['errors'].append(f'문의 조회: {ex}')
+
+    # KSE 국내 — 문의(CS)·화물 이슈 + 미입고 (담당자가 KSE OMS 를 안 봐도 되게, 2026-12-29)
+    try:
+        from qoo10 import kse_kr_client as kk
+        iss = kk.issue_overview(today=today)
+        nr = kk.not_received(days=KSE_NR_DAYS, today=today)
+        late = [x for x in nr if x['reg_date'] < today]
+        if late:
+            try:
+                info = kk.get_orders([x['k_no'] for x in late])
+                for x in late:
+                    x['pack'] = str((info.get(x['k_no']) or {}).get('PackageNo') or '')
+            except Exception:
+                pass
+        out['kse'] = {
+            'unread': iss.get('UNREAD', {}).get('count', 0),
+            'need_reply': iss.get('NEED_REPLY', {}).get('count', 0),
+            'other': {kk.ISSUE_LABELS.get(k, k): v['count'] for k, v in iss.items()
+                      if k not in ('UNREAD', 'NEED_REPLY') and v['count']},
+            'nr': len(nr), 'nr_late': late,
+        }
+    except Exception as ex:
+        out['errors'].append(f'KSE 조회: {ex}')
     return out
 
 
@@ -245,8 +272,8 @@ def _sub(title):
 
 
 def _render_cards(s):
-    o, c, q = s.get('orders'), s.get('claims'), s.get('inq')
-    cols = st.columns(3)
+    o, c, q, k = s.get('orders'), s.get('claims'), s.get('inq'), s.get('kse')
+    cols = st.columns(4)
     with cols[0].container(border=True):
         st.markdown("**주문/배송**")
         if o:
@@ -272,6 +299,19 @@ def _render_cards(s):
                         + _row(f'{INQ_WARN_HOURS}시간 넘은 미답변', q['warn'], True), unsafe_allow_html=True)
             if q['unanswered']:
                 st.caption(f"가장 오래된 미답변 {q['oldest_h']:.0f}시간 경과 (24시간 기한)")
+        else:
+            st.caption('조회 실패')
+    with cols[3].container(border=True):
+        st.markdown("**KSE 국내**")
+        if k:
+            html = (_sub('문의') + _row('새 문의', k['unread'], True) + _row('답변 필요', k['need_reply'], True)
+                    + _sub('화물') + _row('미입고', k['nr']) + _row('미입고 (어제 이전 접수)', len(k['nr_late']), True))
+            for label, n in k['other'].items():
+                html += _row(label, n, True)
+            st.markdown(html, unsafe_allow_html=True)
+            for x in k['nr_late']:
+                pack = f" · 장바구니 {x['pack']}" if x.get('pack') else ''
+                st.caption(f"{x['k_no']}{pack} · {x['reg_date']:%m-%d} 접수 — 물류센터 실제 출고(택배 집하) 확인")
         else:
             st.caption('조회 실패')
 

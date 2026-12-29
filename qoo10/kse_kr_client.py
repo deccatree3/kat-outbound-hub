@@ -379,6 +379,57 @@ def get_tracking_nos(date: datetime.date, date_type: str = 'Registered',
     return _post('getTrackingNos', body, **kw)
 
 
+PRE_INBOUND = ['A10', 'A30', 'A50', 'A70']   # KSE 창고 입고완료(A99) 전 = KSE OMS 대시보드 '미입고'
+
+
+def not_received(days: int = 14, today: Optional[datetime.date] = None, **kw) -> List[dict]:
+    """최근 days 일 접수분 중 아직 KSE 창고 입고 전인 건. [{'k_no','reg_date','status'}] (접수일 오래된 순).
+    물류센터가 '출고완료'라 했는데 실제 택배 집하가 안 된 경우를 잡는다(2026-12-29 CJ 미집하 사례)."""
+    from concurrent.futures import ThreadPoolExecutor
+    today = today or datetime.date.today()
+    dates = [today - datetime.timedelta(days=i) for i in range(days)]
+
+    def one(d):
+        r = get_tracking_nos(d, 'Registered', PRE_INBOUND, **kw)
+        if str(r.get('Code')) != '0':
+            raise KseKrError(f"배송번호조회 실패 {d} {r.get('Code')} {r.get('Message')}")
+        return [{'k_no': k, 'reg_date': d, 'status': g.get('StatusCode')}
+                for g in (r.get('Data') or []) for k in (g.get('TrackingNos') or [])]
+
+    with ThreadPoolExecutor(max_workers=7) as ex:
+        rows = [x for part in ex.map(one, dates) for x in part]
+    return sorted(rows, key=lambda x: x['reg_date'])
+
+
+ISSUE_LABELS = {
+    'NEED_REPLY': '답변 필요', 'UNREAD': '새 문의(미열람)', 'CUSTOMS_HOLDING': '통관정보 오류',
+    'LOCAL_TRACKING_COMPANY_HOLDING': '현지배송사 보관중', 'ARRIVAL_BONDED_WAREHOUSE_HOLDING': '일본 KSE 보관중',
+    'CUSTOMS_REJECTED_RESHIP': '통관불가·반송', 'DISPOSAL': '폐기예정',
+    'DAMAGED_DEPARTURE_COUNTRY': '파손(한국 KSE)', 'DAMAGED_ARRIVAL_COUNTRY': '파손(일본 KSE)',
+    'DAMAGED_LOCAL_TRACKING_COMPANY': '파손(일본 택배)', 'RETURN_TO_DEPARTURE_COUNTRY': '국내 반송',
+}
+
+
+def issue_overview(days: int = 99, date_type: str = 'Issue', today: Optional[datetime.date] = None,
+                   **kw) -> Dict[str, dict]:
+    """화물 이슈 현황(KSE OMS 문의관리·CS). {IssueCode: {'count', 'details':[{TrackingNo, PackageNo,...}]}}.
+    검색기간 최대 100일. date_type: Issue(CS 등록일)/Registration/Shipping/Arrival."""
+    today = today or datetime.date.today()
+    r = _post('getIssueOverview', {
+        'SearchDateType': date_type, 'FromDate': str(today - datetime.timedelta(days=days)),
+        'ToDate': str(today), 'IncludeFields': ['PackageNo', 'GoodsOrderNo'], 'ExcludeCompleted': False}, **kw)
+    if str(r.get('Code')) != '0':
+        raise KseKrError(f"이슈 현황 조회 실패 {r.get('Code')} {r.get('Message')}")
+    out = {}
+    for g in r.get('Data') or []:
+        try:
+            n = int(g.get('Count') or 0)
+        except (TypeError, ValueError):
+            n = len(g.get('Details') or [])
+        out[g.get('IssueCode')] = {'count': n, 'details': g.get('Details') or []}
+    return out
+
+
 def get_orders(k_nos: List[str], **kw) -> Dict[str, dict]:
     """배송등록조회. {K번호: 상세} (최대 500)."""
     out: Dict[str, dict] = {}
