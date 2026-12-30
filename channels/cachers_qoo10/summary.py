@@ -374,7 +374,7 @@ def _render_ontime(m):
         rate_s = '-' if rate is None else f"{rate * 100:.0f}%"
         st.markdown(
             f"**배송준수** <span style='color:#8b8d98;font-size:0.85em'>집계기간 "
-            f"{m['start']:%Y.%m.%d} ~ {m['end']:%Y.%m.%d}</span><br>"
+            f"{m['start']:%Y.%m.%d} ~ {m['end']:%Y.%m.%d} · 추정치(QSM보다 높게 나올 수 있음)</span><br>"
             f"정시발송 <b style='color:{color};font-size:1.3em'>{rate_s}</b> "
             f"<span style='color:#8b8d98'>(목표 {ONTIME_TARGET * 100:.0f}%)</span> · "
             f"정시 {m['ontime']}건 / 전체발송 {m['evals']}건 · 발송지연 {len(m['late'])}건 · "
